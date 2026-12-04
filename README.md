@@ -10,8 +10,10 @@ Quizly can be installed from a supported mobile or desktop browser as a Progress
 
 - Create admin, teacher and student accounts; activate or deactivate accounts.
 - Assign subjects, departments and semesters to student accounts.
+- Review student subject-change requests before their quiz and assignment access changes.
 - Manage the academic subject catalog.
 - Monitor all quizzes and review/export student results.
+- Create battles from published quizzes and monitor institution-wide battle activity.
 
 ### Assignments
 
@@ -22,7 +24,7 @@ Quizly can be installed from a supported mobile or desktop browser as a Progress
 
 ### Quiz battles and weekly leaderboard
 
-- Teachers or students can create a quiz battle using a published quiz, selecting two individual students or two teams of 2–5 students.
+- Teachers, administrators, or students can create a quiz battle using a published quiz, selecting two individual students or two teams of 2–5 students. Administrators can use any published quiz and monitor all institution battles; they do not participate as players.
 - All selected students must mark themselves ready before the shared quiz timer begins. Each side gets one answer per question; the first correct answer earns a point. The highest score wins.
 - Battle questions are snapshotted when the battle is created, and correct answers are never sent to clients.
 - Students can view the weekly leaderboard for all active student accounts. It uses each student's best percentage per quiz during the current Asia/Karachi week, then averages those percentages. Ties share a rank; students without completed quizzes appear without a rank. Individual quiz marks are not shown.
@@ -30,6 +32,8 @@ Quizly can be installed from a supported mobile or desktop browser as a Progress
 
 ### Teacher
 
+- Edit a profile with a department, semester, bio and JPG/PNG/WebP photo (up to 2 MB); update teaching subjects directly.
+- Generate 10 editable MCQ suggestions from a topic in the quiz builder, then select which questions to include.
 - Create, edit and publish quizzes; keep work as drafts.
 - Add multiple-choice and true/false questions, set marks, topics and difficulty.
 - Reuse questions from a subject/topic/difficulty-aware question bank.
@@ -41,6 +45,7 @@ Quizly can be installed from a supported mobile or desktop browser as a Progress
 ### Student
 
 - Register with a student account or sign in to an institution-created account.
+- Edit a profile with a department, semester, bio and JPG/PNG/WebP photo (up to 2 MB); request subject changes for admin approval.
 - Browse quizzes assigned to the student or their subjects.
 - Take timed quizzes with previous/next navigation, answer status and server-backed autosave.
 - Resume an unfinished attempt after a refresh or connection loss.
@@ -77,9 +82,15 @@ Requirements: Node.js 20.19+ (Node 24 recommended), npm, and Docker Desktop or a
 
    Vite serves the React app at `http://localhost:5173` and proxies `/api` requests to the Express API at port 4000. The API creates the initial admin account on first startup when `ADMIN_EMAIL` and `ADMIN_PASSWORD` are configured. Change/remove the seed password after first use.
 
-4. Sign in with the admin credentials from `.env`. Create subjects, then teacher/student accounts. Students may also self-register; public registration can only create student accounts.
+4. Sign in with the admin credentials from `.env`. Create subjects and share the teacher signup code only with trusted teachers. Students may also self-register.
 
 The API health endpoint is `http://localhost:4000/api/health`.
+
+### Password recovery email
+
+Students can select **Forgot password?** on the sign-in screen and request a one-time reset link at their registered email address. The link expires after 30 minutes and can only be used once. To send recovery email, configure `APP_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM` in the server environment. For local testing, use an email provider's SMTP credentials; do not put real credentials in source control. On Vercel, set `APP_URL` to the deployed HTTPS URL and add the SMTP settings in Project Settings → Environment Variables. On Render, set the same values in the service environment. Password recovery will report that email is unavailable until SMTP is configured.
+
+Students can register directly from the sign-in page. To invite teachers, sign in as an admin and open **People → Teacher invitations** to create one shared teacher code. Multiple teachers can use the same code to register, then sign in with their own passwords. The code does not expire; an admin can revoke it and create a replacement. Anyone with the code can register as a teacher, so share it only with trusted teachers. The code is shown once; only its hash is stored in the database.
 
 ## Production hosting
 
@@ -87,7 +98,7 @@ The API health endpoint is `http://localhost:4000/api/health`.
 
 The app can also be deployed to Vercel's free Hobby plan for a class or personal project. The Vite frontend is served as static output and `api/index.js` routes API requests to the Express application. Import the GitHub repository into Vercel; `vercel.json` supplies the build, output and routing configuration. Configure `MONGODB_URI`, `JWT_SECRET`, `ADMIN_NAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the Vercel project environment settings. Use a MongoDB Atlas database user created for this app, and allow database access from the deployed service's outbound IP ranges where possible.
 
-Teachers can optionally generate question-bank drafts with Gemini. Configure `GEMINI_API_KEY` as a server-side environment variable in Vercel (and locally in `.env`) to enable it. Keep the key private; generated questions must be reviewed by the teacher before they are saved. The generation endpoint limits requests and creates drafts only.
+Teachers can generate up to 10 MCQ suggestions from a topic while building a quiz, then select which to add; they can also generate question-bank drafts with Gemini. To enable either feature, add `GEMINI_API_KEY` as a server-side environment variable in Vercel (Project Settings → Environment Variables) or locally in `.env`, then redeploy/restart the server. Keep the key private; generated questions must be reviewed by the teacher before they are saved. The generation endpoint limits requests.
 
 To deploy:
 

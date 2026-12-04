@@ -7,8 +7,19 @@ export interface User {
   role: Role
   active: boolean
   subjectIds?: Subject[]
+  requestedSubjectIds?: Subject[]
+  subjectRequestStatus?: 'none' | 'pending' | 'approved' | 'rejected'
+  subjectRequestReviewedAt?: string | null
   department?: string
   semester?: string
+  bio?: string
+}
+
+export interface TeacherInvite {
+  _id: string
+  createdAt: string
+  isActive: boolean
+  revokedAt: string | null
 }
 
 export interface Subject {
@@ -165,4 +176,43 @@ export async function downloadAuthenticatedFile(path: string, fileName: string) 
   link.download = fileName
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export async function authenticatedImageUrl(path: string): Promise<string | null> {
+  const token = localStorage.getItem('quiz-token')
+  const response = await fetch(`${API_ROOT}/api${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  })
+  if (response.status === 404) return null
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data.message || 'Could not load the profile photo.')
+  }
+  return URL.createObjectURL(await response.blob())
+}
+
+export async function uploadProfilePhoto(file: File): Promise<void> {
+  const token = localStorage.getItem('quiz-token')
+  const response = await fetch(`${API_ROOT}/api/profile/photo`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': file.type,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: file,
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(data.message || 'Could not update the profile photo.')
+}
+
+export async function deleteProfilePhoto(): Promise<void> {
+  const token = localStorage.getItem('quiz-token')
+  const response = await fetch(`${API_ROOT}/api/profile/photo`, {
+    method: 'DELETE',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  })
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data.message || 'Could not remove the profile photo.')
+  }
 }

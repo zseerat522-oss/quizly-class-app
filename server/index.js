@@ -3,13 +3,15 @@ import express from 'express'
 import cors from 'cors'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createHash, randomBytes } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import mongoose from 'mongoose'
 import helmet from 'helmet'
 import { rateLimit } from 'express-rate-limit'
+import nodemailer from 'nodemailer'
 import { authenticate, allow } from './auth.js'
-import { Assignment, AssignmentSubmission, Attempt, QuestionBank, Quiz, QuizBattle, Subject, User } from './models.js'
+import { Assignment, AssignmentSubmission, Attempt, QuestionBank, Quiz, QuizBattle, Subject, TeacherInvite, User } from './models.js'
 
 const app = express()
 const port = Number(process.env.PORT || 4000)
@@ -37,22 +39,37 @@ app.use(async (_req, _res, next) => {
 app.post('/api/auth/register', async (req, res, next) => {
   try {
     const { name, email, password } = req.body
-    if (!name?.trim() || !email?.trim() || !password || password.length < 8) {
+    const role = req.body.role || 'student'
+    if (!name?.trim() || !email?.trim() || !password || password.length < 8 || !['student', 'teacher'].includes(role)) {
       return res.status(400).json({ message: 'Name, email and a password of at least 8 characters are required.' })
     }
     const normalizedEmail = email.trim().toLowerCase()
     if (await User.exists({ email: normalizedEmail })) {
       return res.status(409).json({ message: 'An account with that email already exists.' })
     }
+    if (role === 'teacher') {
+      const suppliedCode = typeof req.body.teacherInviteCode === 'string' ? req.body.teacherInviteCode.trim().toLowerCase() : ''
+      if (!/^[a-f0-9]{48}$/.test(suppliedCode)) {
+        return res.status(403).json({ message: 'The teacher invite code is invalid or revoked.' })
+      }
+      const invite = await TeacherInvite.findOne({
+        tokenHash: createHash('sha256').update(suppliedCode).digest('hex'),
+        isActive: true,
+      })
+      if (!invite) {
+        return res.status(403).json({ message: 'The teacher invite code is invalid or revoked.' })
+      }
+    }
+
     const user = await User.create({
       name: name.trim(),
       email: normalizedEmail,
       passwordHash: await bcrypt.hash(password, 12),
-      role: 'student',
+      role,
       department: String(req.body.department || '').trim(),
       semester: String(req.body.semester || '').trim(),
     })
-    res.status(201).json({ token: makeToken(user), user: publicUser(user) })
+    res.status(201).json({ token: makeToken(user), user: publicUser(await populateProfileSubjects(user)) })
   } catch (error) {
     next(error)
   }
@@ -65,13 +82,209 @@ app.post('/api/auth/login', async (req, res, next) => {
     if (!user || !user.active || !await bcrypt.compare(req.body.password || '', user.passwordHash)) {
       return res.status(401).json({ message: 'Email or password is incorrect.' })
     }
-    res.json({ token: makeToken(user), user: publicUser(user) })
+    res.json({ token: makeToken(user), user: publicUser(await populateProfileSubjects(user)) })
   } catch (error) {
     next(error)
   }
 })
 
-app.get('/api/auth/me', authenticate, (req, res) => res.json({ user: publicUser(req.user) }))
+app.post('/api/auth/forgot-password', rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 5,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+}), async (req, res, next) => {
+  try {
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : ''
+    if (email.length > 254) return res.status(400).json({ message: 'Enter a valid email address.' })
+
+    let mailer
+    let appUrl
+    try {
+      mailer = createPasswordResetMailer()
+      appUrl = getPublicAppUrl()
+    } catch (error) {
+      console.error('Password recovery email is not configured:', error.message)
+      return res.status(503).json({ message: 'Password recovery is not configured yet. Please contact the administrator.' })
+    }
+    const user = email ? await User.findOne({ email, active: true }) : null
+    if (user) {
+      const token = randomBytes(32).toString('hex')
+      user.passwordResetTokenHash = createHash('sha256').update(token).digest('hex')
+      user.passwordResetExpiresAt = new Date(Date.now() + 30 * 60_000)
+      await user.save()
+
+      const resetUrl = new URL('/', appUrl)
+      resetUrl.hash = new URLSearchParams({ resetToken: token }).toString()
+      try {
+        await mailer.sendMail({
+          from: process.env.SMTP_FROM,
+          to: user.email,
+          subject: 'Reset your Quizly password',
+          text: `Use this link to set a new Quizly password. It expires in 30 minutes:\n\n${resetUrl}\n\nIf you did not request this, you can ignore this email.`,
+          html: `<p>Use this link to set a new Quizly password. It expires in 30 minutes.</p><p><a href="${resetUrl}">Reset your Quizly password</a></p><p>If you did not request this, you can ignore this email.</p>`,
+        })
+      } catch (error) {
+        console.error('Unable to send a password reset email:', error)
+        return res.status(503).json({ message: 'Password reset email could not be sent. Please try again later.' })
+      }
+    }
+
+    res.set('Cache-Control', 'no-store').json({
+      message: 'If an active account uses that email, password reset instructions have been sent.',
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.post('/api/auth/reset-password', rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+}), async (req, res, next) => {
+  try {
+    const { token, password } = req.body
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token)
+      || typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
+      return res.status(400).json({ message: 'Use a valid reset link and a password of 8 or more characters (up to 72 UTF-8 bytes).' })
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12)
+    const result = await User.updateOne({
+      passwordResetTokenHash: createHash('sha256').update(token).digest('hex'),
+      passwordResetExpiresAt: { $gt: new Date() },
+      active: true,
+    }, {
+      $set: { passwordHash },
+      $unset: { passwordResetTokenHash: 1, passwordResetExpiresAt: 1 },
+    })
+    if (!result.modifiedCount) {
+      return res.status(400).json({ message: 'This reset link is invalid or has expired. Request a new one.' })
+    }
+
+    res.set('Cache-Control', 'no-store').json({ message: 'Password reset successfully. You can now sign in.' })
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.get('/api/auth/me', authenticate, async (req, res, next) => {
+  try {
+    res.json({ user: publicUser(await populateProfileSubjects(req.user)) })
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.get('/api/profile/photo', authenticate, allow('teacher', 'student'), async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user._id).select('+profilePhoto +profilePhotoMimeType')
+    if (!user?.profilePhoto?.length || !user.profilePhotoMimeType) {
+      return res.status(404).json({ message: 'No profile photo has been uploaded.' })
+    }
+    res.set({
+      'Content-Type': user.profilePhotoMimeType,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    }).send(user.profilePhoto)
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.put('/api/profile/photo', authenticate, allow('teacher', 'student'), express.raw({
+  type: ['image/jpeg', 'image/png', 'image/webp'],
+  limit: '2mb',
+}), async (req, res, next) => {
+  try {
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      return res.status(400).json({ message: 'Choose a JPG, PNG, or WebP image up to 2 MB.' })
+    }
+    const mimeType = String(req.headers['content-type'] || '').split(';')[0].toLowerCase()
+    const isJpeg = mimeType === 'image/jpeg'
+      && req.body[0] === 0xff && req.body[1] === 0xd8 && req.body[2] === 0xff
+    const isPng = mimeType === 'image/png'
+      && req.body.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    const isWebp = mimeType === 'image/webp'
+      && req.body.subarray(0, 4).toString('ascii') === 'RIFF'
+      && req.body.subarray(8, 12).toString('ascii') === 'WEBP'
+    if (!isJpeg && !isPng && !isWebp) {
+      return res.status(400).json({ message: 'The image content does not match a valid JPG, PNG, or WebP file.' })
+    }
+    await User.findByIdAndUpdate(req.user._id, {
+      $set: { profilePhoto: req.body, profilePhotoMimeType: mimeType },
+    })
+    res.set('Cache-Control', 'no-store').json({ message: 'Profile photo updated.' })
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.delete('/api/profile/photo', authenticate, allow('teacher', 'student'), async (req, res, next) => {
+  try {
+    await User.findByIdAndUpdate(req.user._id, {
+      $set: { profilePhoto: null, profilePhotoMimeType: null },
+    })
+    res.status(204).end()
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.patch('/api/profile', authenticate, allow('teacher', 'student'), async (req, res, next) => {
+  try {
+    const body = req.body
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return res.status(400).json({ message: 'Enter valid profile information.' })
+    }
+    const updates = {}
+    if (Object.hasOwn(body, 'name')) {
+      if (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 100) {
+        return res.status(400).json({ message: 'Name must be between 1 and 100 characters.' })
+      }
+      updates.name = body.name.trim()
+    }
+    for (const [field, maxLength] of [['department', 120], ['semester', 80], ['bio', 500]]) {
+      if (!Object.hasOwn(body, field)) continue
+      if (typeof body[field] !== 'string' || body[field].length > maxLength) {
+        return res.status(400).json({ message: `${field} must be ${maxLength} characters or fewer.` })
+      }
+      updates[field] = body[field].trim()
+    }
+
+    if (req.user.role === 'student' && Object.hasOwn(body, 'subjectIds')) {
+      return res.status(400).json({ message: 'Students must request subject changes for admin approval.' })
+    }
+    if (req.user.role === 'teacher' && Object.hasOwn(body, 'requestedSubjectIds')) {
+      return res.status(400).json({ message: 'Teachers can update their teaching subjects directly.' })
+    }
+    const subjectField = req.user.role === 'teacher' ? 'subjectIds' : 'requestedSubjectIds'
+    if (Object.hasOwn(body, subjectField)) {
+      const subjectIds = validateSubjectIdList(body[subjectField])
+      if (subjectIds instanceof Error) return res.status(400).json({ message: subjectIds.message })
+      if (subjectIds.length !== await Subject.countDocuments({ _id: { $in: subjectIds } })) {
+        return res.status(400).json({ message: 'Choose only subjects that are currently in the catalog.' })
+      }
+      if (req.user.role === 'teacher') {
+        updates.subjectIds = subjectIds
+      } else {
+        updates.requestedSubjectIds = subjectIds
+        updates.subjectRequestStatus = 'pending'
+        updates.subjectRequestReviewedAt = null
+        updates.subjectRequestReviewedBy = null
+      }
+    }
+
+    if (!Object.keys(updates).length) return res.status(400).json({ message: 'There are no profile changes to save.' })
+    req.user.set(updates)
+    await req.user.save()
+    res.json({ user: publicUser(await populateProfileSubjects(req.user)) })
+  } catch (error) {
+    next(error)
+  }
+})
 
 app.get('/api/subjects', authenticate, async (_req, res, next) => {
   try {
@@ -107,8 +320,89 @@ app.delete('/api/subjects/:id', authenticate, allow('admin'), async (req, res, n
 
 app.get('/api/users', authenticate, allow('admin'), async (_req, res, next) => {
   try {
-    const users = await User.find().populate('subjectIds', 'name code').sort({ createdAt: -1 })
+    const users = await User.find()
+      .populate('subjectIds', 'name code')
+      .populate('requestedSubjectIds', 'name code')
+      .sort({ createdAt: -1 })
     res.json(users.map(publicUser))
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.patch('/api/users/:id/subject-request', authenticate, allow('admin'), async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: 'Invalid student account.' })
+    if (!['approved', 'rejected'].includes(req.body.decision)) {
+      return res.status(400).json({ message: 'Choose approve or reject for this subject request.' })
+    }
+    const student = await User.findOne({
+      _id: req.params.id,
+      role: 'student',
+      subjectRequestStatus: 'pending',
+    })
+    if (!student) return res.status(404).json({ message: 'No pending subject request was found.' })
+    if (req.body.decision === 'approved') {
+      const requestedIds = student.requestedSubjectIds.map(String)
+      if (requestedIds.length !== await Subject.countDocuments({ _id: { $in: requestedIds } })) {
+        return res.status(409).json({ message: 'Some requested subjects are no longer in the catalog.' })
+      }
+      student.subjectIds = student.requestedSubjectIds
+    }
+    student.subjectRequestStatus = req.body.decision
+    student.subjectRequestReviewedAt = new Date()
+    student.subjectRequestReviewedBy = req.user._id
+    await student.save()
+    res.json({ user: publicUser(await populateProfileSubjects(student)) })
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.get('/api/teacher-invites', authenticate, allow('admin'), async (_req, res, next) => {
+  try {
+    const invites = await TeacherInvite.find()
+      .select('createdAt revokedAt +isActive')
+      .sort({ createdAt: -1 })
+      .limit(50)
+    res.set('Cache-Control', 'no-store').json(invites)
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.post('/api/teacher-invites', authenticate, allow('admin'), async (req, res, next) => {
+  try {
+    if (await TeacherInvite.exists({ isActive: true })) {
+      return res.status(409).json({ message: 'A shared teacher invite is already active. Revoke it before creating a replacement.' })
+    }
+    const code = randomBytes(24).toString('hex')
+    try {
+      await TeacherInvite.create({
+        tokenHash: createHash('sha256').update(code).digest('hex'),
+        createdBy: req.user._id,
+      })
+    } catch (error) {
+      if (error.code === 11000) {
+        return res.status(409).json({ message: 'A shared teacher invite is already active. Revoke it before creating a replacement.' })
+      }
+      throw error
+    }
+    res.status(201).set('Cache-Control', 'no-store').json({ code })
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.delete('/api/teacher-invites/:id', authenticate, allow('admin'), async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: 'Invalid teacher invite.' })
+    const invite = await TeacherInvite.findOneAndUpdate({
+      _id: req.params.id,
+      isActive: true,
+    }, { $set: { isActive: false, revokedAt: new Date() } }, { new: true })
+    if (!invite) return res.status(409).json({ message: 'This invite has already been revoked.' })
+    res.status(204).end()
   } catch (error) {
     next(error)
   }
@@ -286,9 +580,9 @@ app.post('/api/ai/generate-questions', authenticate, allow('teacher'), rateLimit
     if (!mongoose.isValidObjectId(subjectId)
       || !['easy', 'medium', 'hard'].includes(difficulty)
       || !['multiple-choice', 'true-false'].includes(questionType)
-      || !Number.isInteger(count) || count < 1 || count > 5
+      || !Number.isInteger(count) || count < 1 || count > 10
       || typeof topic !== 'string' || topic.length > 120) {
-      return res.status(400).json({ message: 'Choose a valid subject, difficulty, question type and 1–5 questions.' })
+      return res.status(400).json({ message: 'Choose a valid subject, difficulty, question type and 1–10 questions.' })
     }
     const subject = await Subject.findById(subjectId).select('name')
     if (!subject) return res.status(400).json({ message: 'Choose a valid subject.' })
@@ -303,7 +597,7 @@ app.post('/api/ai/generate-questions', authenticate, allow('teacher'), rateLimit
       body: JSON.stringify({
         contents: [{
           parts: [{
-            text: `Create ${count} original ${difficulty} ${questionType === 'true-false' ? 'true/false' : 'multiple-choice'} questions for the subject "${subject.name}"${topic.trim() ? `, about "${topic.trim()}"` : ''}. Keep questions appropriate for classroom assessment. Avoid ambiguity, make exactly one answer correct, and do not include explanations. For multiple choice, provide exactly four distinct options. For true/false, options must be exactly ["True", "False"]. Return only the requested structured data.`,
+            text: `Create exactly ${count} distinct, original ${difficulty} ${questionType === 'true-false' ? 'true/false' : 'multiple-choice'} questions for the subject "${subject.name}"${topic.trim() ? ` about "${topic.trim()}"` : ''}. Keep them appropriate for classroom assessment. Avoid ambiguity, make exactly one answer correct, and do not include explanations. For multiple choice, provide exactly four distinct options. For true/false, options must be exactly ["True", "False"]. Return only the requested structured data.`,
           }],
         }],
         generationConfig: {
@@ -351,9 +645,9 @@ app.post('/api/ai/generate-questions', authenticate, allow('teacher'), rateLimit
     const questions = generated?.questions
     const optionsCount = questionType === 'true-false' ? 2 : 4
     if (!Array.isArray(questions) || questions.length !== count || questions.some(question =>
-      typeof question.prompt !== 'string' || !question.prompt.trim()
+      typeof question.prompt !== 'string' || !question.prompt.trim() || question.prompt.length > 1000
       || !Array.isArray(question.options) || question.options.length !== optionsCount
-      || question.options.some(option => typeof option !== 'string' || !option.trim())
+      || question.options.some(option => typeof option !== 'string' || !option.trim() || option.length > 250)
       || new Set(question.options.map(option => option.trim().toLowerCase())).size !== optionsCount
       || !Number.isInteger(question.correctOption) || question.correctOption < 0 || question.correctOption >= optionsCount
       || (questionType === 'true-false' && (question.options[0].trim() !== 'True' || question.options[1].trim() !== 'False'))
@@ -611,7 +905,7 @@ app.get('/api/assignments/:id/submissions/:submissionId/file', authenticate, all
   }
 })
 
-app.get('/api/battles/eligible-students', authenticate, allow('teacher', 'student'), async (req, res, next) => {
+app.get('/api/battles/eligible-students', authenticate, allow('admin', 'teacher', 'student'), async (req, res, next) => {
   try {
     const { quizId } = req.query
     if (!mongoose.isValidObjectId(quizId)) return res.status(400).json({ message: 'Choose a valid quiz.' })
@@ -638,11 +932,13 @@ app.get('/api/battles/eligible-students', authenticate, allow('teacher', 'studen
   }
 })
 
-app.get('/api/battles', authenticate, allow('teacher', 'student'), async (req, res, next) => {
+app.get('/api/battles', authenticate, allow('admin', 'teacher', 'student'), async (req, res, next) => {
   try {
-    const filter = req.user.role === 'teacher'
-      ? { teacherId: req.user._id }
-      : { 'participants.userId': req.user._id }
+    const filter = req.user.role === 'admin'
+      ? {}
+      : req.user.role === 'teacher'
+        ? { teacherId: req.user._id }
+        : { 'participants.userId': req.user._id }
     const battles = await QuizBattle.find(filter).sort({ createdAt: -1 }).limit(30)
     res.json(await Promise.all(battles.map(battle => serializeBattle(battle, req.user))))
   } catch (error) {
@@ -650,7 +946,7 @@ app.get('/api/battles', authenticate, allow('teacher', 'student'), async (req, r
   }
 })
 
-app.post('/api/battles', authenticate, allow('teacher', 'student'), rateLimit({
+app.post('/api/battles', authenticate, allow('admin', 'teacher', 'student'), rateLimit({
   windowMs: 60 * 60_000,
   limit: 10,
   message: { message: 'Battle creation limit reached. Please try again later.' },
@@ -735,7 +1031,7 @@ app.post('/api/battles', authenticate, allow('teacher', 'student'), rateLimit({
   }
 })
 
-app.get('/api/battles/:id', authenticate, allow('teacher', 'student'), async (req, res, next) => {
+app.get('/api/battles/:id', authenticate, allow('admin', 'teacher', 'student'), async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: 'Invalid battle.' })
     const battle = await QuizBattle.findById(req.params.id)
@@ -1090,7 +1386,8 @@ if (process.env.NODE_ENV === 'production' && !process.env.VERCEL) {
 
 app.use((error, _req, res, _next) => {
   if (error.status === 413 || error.code === 'entity.too.large') {
-    return res.status(413).json({ message: 'The uploaded file must be 5 MB or smaller.' })
+    const limit = _req.path === '/api/profile/photo' ? '2 MB' : '5 MB'
+    return res.status(413).json({ message: `The uploaded file must be ${limit} or smaller.` })
   }
   if (error.code === 11000) return res.status(409).json({ message: 'That email or subject code is already in use.' })
   if (error.name === 'ValidationError' || error.name === 'CastError') {
@@ -1104,10 +1401,58 @@ function makeToken(user) {
   return jwt.sign({ sub: user.id }, process.env.JWT_SECRET, { expiresIn: '8h' })
 }
 
+function createPasswordResetMailer() {
+  const { SMTP_HOST, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env
+  const port = Number(process.env.SMTP_PORT || 587)
+  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS || !SMTP_FROM
+    || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('SMTP_HOST, SMTP_USER, SMTP_PASS, SMTP_FROM, and a valid SMTP_PORT must be configured.')
+  }
+
+  return nodemailer.createTransport({
+    host: SMTP_HOST,
+    port,
+    secure: process.env.SMTP_SECURE === 'true' || port === 465,
+    auth: { user: SMTP_USER, pass: SMTP_PASS },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
+  })
+}
+
+function getPublicAppUrl() {
+  const configuredUrl = process.env.APP_URL
+    || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : process.env.CLIENT_ORIGIN)
+  if (!configuredUrl) throw new Error('APP_URL must be configured for password reset links.')
+  const url = new URL(configuredUrl)
+  if (!['http:', 'https:'].includes(url.protocol)
+    || (process.env.NODE_ENV === 'production' && url.protocol !== 'https:')) {
+    throw new Error('APP_URL must use HTTPS in production and HTTP or HTTPS locally.')
+  }
+  return url
+}
+
 function publicUser(user) {
   const value = user.toObject ? user.toObject() : user
   delete value.passwordHash
   return value
+}
+
+async function populateProfileSubjects(user) {
+  await user.populate([
+    { path: 'subjectIds', select: 'name code' },
+    { path: 'requestedSubjectIds', select: 'name code' },
+  ])
+  return user
+}
+
+function validateSubjectIdList(value) {
+  if (!Array.isArray(value) || value.some(id => !mongoose.isValidObjectId(id))) {
+    return new Error('Choose a valid list of subjects.')
+  }
+  const ids = value.map(String)
+  if (new Set(ids).size !== ids.length) return new Error('A subject can only be selected once.')
+  return ids
 }
 
 function redactQuestion(question, role) {
@@ -1210,6 +1555,7 @@ function studentCanAccessQuiz(quiz, student) {
 }
 
 function canViewBattle(battle, user) {
+  if (user.role === 'admin') return true
   if (user.role === 'teacher') return String(battle.teacherId) === String(user._id)
   return battle.participants.some(participant => String(participant.userId) === String(user._id))
 }

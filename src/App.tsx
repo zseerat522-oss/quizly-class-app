@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
-import { api, downloadAuthenticatedFile, getError } from './api'
-import type { Assignment, AssignmentSubmission, Attempt, BankQuestion, Question, Quiz, QuizBattle, Role, Subject, User, WeeklyLeaderboard } from './api'
+import type { ChangeEvent, FormEvent, ReactNode } from 'react'
+import { api, authenticatedImageUrl, deleteProfilePhoto, downloadAuthenticatedFile, getError, uploadProfilePhoto } from './api'
+import type { Assignment, AssignmentSubmission, Attempt, BankQuestion, Question, Quiz, QuizBattle, Role, Subject, TeacherInvite, User, WeeklyLeaderboard } from './api'
 import './App.css'
 
 type View = 'overview' | 'quizzes' | 'results' | 'people' | 'subjects' | 'question-bank' | 'assignments' | 'battles' | 'leaderboard'
 type QuizSession = { attempt: Attempt; quiz: Quiz }
-type GeneratedQuestion = Omit<BankQuestion, '_id' | 'subjectId'>
+type GeneratedQuestion = Omit<BankQuestion, '_id' | 'subjectId' | 'marks'>
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
@@ -45,13 +45,23 @@ function App() {
       .finally(() => setCheckingSession(false))
   }, [])
 
-  async function signIn(email: string, password: string, registerName?: string, department = '', semester = '') {
+  async function signIn(
+    email: string,
+    password: string,
+    registerName?: string,
+    department = '',
+    semester = '',
+    role: 'student' | 'teacher' = 'student',
+    teacherInviteCode = '',
+  ) {
     setAuthError('')
     try {
       const route = registerName ? '/auth/register' : '/auth/login'
       const data = await api<{ token: string; user: User }>(route, {
         method: 'POST',
-        body: JSON.stringify(registerName ? { name: registerName, email, password, department, semester } : { email, password }),
+        body: JSON.stringify(registerName
+          ? { name: registerName, email, password, department, semester, role, teacherInviteCode }
+          : { email, password }),
       })
       localStorage.setItem('quiz-token', data.token)
       setUser(data.user)
@@ -75,29 +85,80 @@ function App() {
 
   if (checkingSession) return <div className="page-loader"><span className="spinner" /> Loading your workspace</div>
   if (!user) return <LoginScreen onSubmit={signIn} error={authError} />
-  return <Workspace user={user} onSignOut={signOut} isInstalled={isInstalled} onInstallApp={installApp} />
+  return <Workspace user={user} onUserUpdated={setUser} onSignOut={signOut} isInstalled={isInstalled} onInstallApp={installApp} />
 }
 
 function LoginScreen({ onSubmit, error }: {
-  onSubmit: (email: string, password: string, name?: string, department?: string, semester?: string) => Promise<void>
+  onSubmit: (
+    email: string,
+    password: string,
+    name?: string,
+    department?: string,
+    semester?: string,
+    role?: 'student' | 'teacher',
+    teacherInviteCode?: string,
+  ) => Promise<void>
   error: string
 }) {
-  const [registering, setRegistering] = useState(false)
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'reset'>(() => (
+    new URLSearchParams(window.location.hash.slice(1)).has('resetToken') ? 'reset' : 'login'
+  ))
+  const [signupRole, setSignupRole] = useState<'student' | 'teacher'>('student')
   const [busy, setBusy] = useState(false)
+  const [formError, setFormError] = useState('')
+  const [message, setMessage] = useState('')
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     setBusy(true)
-    await onSubmit(
-      String(form.get('email')),
-      String(form.get('password')),
-      registering ? String(form.get('name')) : undefined,
-      String(form.get('department') || ''),
-      String(form.get('semester') || ''),
-    )
-    setBusy(false)
+    setFormError('')
+    setMessage('')
+    try {
+      if (mode === 'forgot') {
+        const result = await api<{ message: string }>('/auth/forgot-password', {
+          method: 'POST',
+          body: JSON.stringify({ email: form.get('email') }),
+        })
+        setMessage(result.message)
+      } else if (mode === 'reset') {
+        const password = String(form.get('password') || '')
+        if (password !== form.get('confirmPassword')) {
+          setFormError('The passwords do not match.')
+          return
+        }
+        const token = new URLSearchParams(window.location.hash.slice(1)).get('resetToken')
+        await api<{ message: string }>('/auth/reset-password', {
+          method: 'POST',
+          body: JSON.stringify({ token, password }),
+        })
+        window.history.replaceState({}, '', window.location.pathname)
+        setMode('login')
+        setMessage('Password reset successfully. Sign in with your new password.')
+      } else {
+        await onSubmit(
+          String(form.get('email')),
+          String(form.get('password')),
+          mode === 'register' ? String(form.get('name')) : undefined,
+          String(form.get('department') || ''),
+          String(form.get('semester') || ''),
+          signupRole,
+          String(form.get('teacherInviteCode') || ''),
+        )
+      }
+    } catch (cause) {
+      setFormError(getError(cause))
+    } finally {
+      setBusy(false)
+    }
   }
+
+  const registering = mode === 'register'
+  const recovery = mode === 'forgot' || mode === 'reset'
+  const title = mode === 'register'
+    ? signupRole === 'teacher' ? 'Create your teacher account' : 'Start learning today'
+    : mode === 'forgot' ? 'Reset your password'
+      : mode === 'reset' ? 'Choose a new password' : 'Sign in to Quizly'
 
   return (
     <main className="auth-layout">
@@ -117,30 +178,66 @@ function LoginScreen({ onSubmit, error }: {
       <section className="auth-panel">
         <div className="mobile-brand brand"><span className="brand-mark">Q</span> quizly</div>
         <div className="auth-form-wrap">
-          <span className="eyebrow">{registering ? 'Create your account' : 'Welcome back'}</span>
-          <h2>{registering ? 'Start learning today' : 'Sign in to Quizly'}</h2>
-          <p className="muted">{registering ? 'Set up your student account in a few seconds.' : 'Enter your details to access your workspace.'}</p>
+          <span className="eyebrow">{registering ? 'Create your account' : recovery ? 'ACCOUNT RECOVERY' : 'Welcome back'}</span>
+          <h2>{title}</h2>
+          <p className="muted">{registering
+            ? signupRole === 'teacher'
+              ? 'Join Quizly as an educator and build engaging classroom assessments.'
+              : 'Set up your student account in a few seconds.'
+            : mode === 'forgot' ? 'Enter your registered email and we’ll send you a reset link.'
+              : mode === 'reset' ? 'Choose a new password for your Quizly account.'
+                : 'Enter your details to access your workspace.'}</p>
           <form className="stack-form" onSubmit={handleSubmit}>
             {registering && <>
+              <fieldset className="signup-role-picker">
+                <legend>I’m joining Quizly as a</legend>
+                <div className="signup-role-options">
+                  {(['student', 'teacher'] as const).map(role => (
+                    <label className={`signup-role-option${signupRole === role ? ' selected' : ''}`} key={role}>
+                      <input
+                        type="radio"
+                        name="signupRole"
+                        value={role}
+                        checked={signupRole === role}
+                        onChange={() => setSignupRole(role)}
+                      />
+                      <span className="signup-role-icon" aria-hidden="true">{role === 'teacher' ? '✳' : '✦'}</span>
+                      <span><strong>{role === 'teacher' ? 'Teacher' : 'Student'}</strong><small>{role === 'teacher' ? 'Create and manage classes' : 'Learn and take quizzes'}</small></span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
               <label>Full name<input name="name" placeholder="e.g. Ayesha Khan" required autoComplete="name" /></label>
-              <label>Department<input name="department" placeholder="e.g. Computer Science" /></label>
-              <label>Semester<input name="semester" placeholder="e.g. Semester 1" /></label>
+              {signupRole === 'teacher'
+                ? <label>Teacher invite code<input name="teacherInviteCode" type="password" placeholder="Enter your institution's code" autoComplete="off" required /></label>
+                : <>
+                  <label>Department<input name="department" placeholder="e.g. Computer Science" /></label>
+                  <label>Semester<input name="semester" placeholder="e.g. Semester 1" /></label>
+                </>}
             </>}
-            <label>Email address<input name="email" type="email" placeholder="you@university.edu" required autoComplete="email" /></label>
-            <label>Password<input name="password" type="password" placeholder={registering ? 'At least 8 characters' : 'Enter your password'} minLength={registering ? 8 : undefined} required autoComplete={registering ? 'new-password' : 'current-password'} /></label>
-            {error && <div className="alert">{error}</div>}
-            <button className="button button-primary button-wide" disabled={busy}>{busy ? 'Please wait…' : registering ? 'Create account' : 'Sign in'} <span aria-hidden="true">→</span></button>
+            {(mode === 'login' || mode === 'register' || mode === 'forgot') && <label>Email address<input name="email" type="email" placeholder="you@university.edu" required autoComplete="email" /></label>}
+            {(mode === 'login' || registering || mode === 'reset') && <label>{mode === 'reset' ? 'New password' : 'Password'}<input name="password" type="password" placeholder={registering || mode === 'reset' ? 'At least 8 characters' : 'Enter your password'} minLength={registering || mode === 'reset' ? 8 : undefined} maxLength={registering || mode === 'reset' ? 72 : undefined} required autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label>}
+            {mode === 'reset' && <label>Confirm new password<input name="confirmPassword" type="password" minLength={8} maxLength={72} required autoComplete="new-password" /></label>}
+            {(formError || (mode === 'login' || registering ? error : '')) && <div className="alert">{formError || error}</div>}
+            {message && <div className="auth-message" role="status">{message}</div>}
+            <button className="button button-primary button-wide" disabled={busy}>{busy
+              ? 'Please wait…'
+              : mode === 'register' ? 'Create account'
+                : mode === 'forgot' ? 'Send reset link'
+                  : mode === 'reset' ? 'Save new password' : 'Sign in'} <span aria-hidden="true">→</span></button>
           </form>
-          <p className="auth-switch">{registering ? 'Already have an account?' : 'New to Quizly?'} <button onClick={() => setRegistering(value => !value)}>{registering ? 'Sign in' : 'Create a student account'}</button></p>
-          <p className="auth-note">Your institution's administrator can create teacher and admin accounts.</p>
+          {mode === 'login' && <p className="auth-switch"><button onClick={() => { setMode('forgot'); setFormError(''); setMessage('') }}>Forgot password?</button></p>}
+          {mode !== 'reset' && <p className="auth-switch">{registering ? 'Already have an account?' : mode === 'forgot' ? 'Remembered your password?' : mode === 'login' ? 'New to Quizly?' : ''} {mode !== 'forgot' && <button onClick={() => { setMode(registering ? 'login' : 'register'); setFormError(''); setMessage('') }}>{registering ? 'Sign in' : 'Create a student account'}</button>} {mode === 'forgot' && <button onClick={() => { setMode('login'); setFormError(''); setMessage('') }}>Sign in</button>}</p>}
+          {mode === 'login' && <p className="auth-note">Create a student account or join as a teacher with your institution’s invite code.</p>}
         </div>
       </section>
     </main>
   )
 }
 
-function Workspace({ user, onSignOut, isInstalled, onInstallApp }: {
+function Workspace({ user, onUserUpdated, onSignOut, isInstalled, onInstallApp }: {
   user: User
+  onUserUpdated: (user: User) => void
   onSignOut: () => void
   isInstalled: boolean
   onInstallApp: () => Promise<boolean>
@@ -154,6 +251,9 @@ function Workspace({ user, onSignOut, isInstalled, onInstallApp }: {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [profilePhotoUrl, setProfilePhotoUrl] = useState<string | null>(null)
+  const [photoReload, setPhotoReload] = useState(0)
 
   const refresh = useCallback(async () => {
     setError('')
@@ -180,13 +280,34 @@ function Workspace({ user, onSignOut, isInstalled, onInstallApp }: {
 
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => {
+    if (user.role === 'admin') return
+    let active = true
+    let objectUrl: string | null = null
+    authenticatedImageUrl('/profile/photo')
+      .then(url => {
+        if (!active) {
+          if (url) URL.revokeObjectURL(url)
+          return
+        }
+        objectUrl = url
+        setProfilePhotoUrl(url)
+      })
+      .catch(cause => {
+        if (active) setError(getError(cause))
+      })
+    return () => {
+      active = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [user._id, user.role, photoReload])
+  useEffect(() => {
     if (!notice) return
     const timeout = window.setTimeout(() => setNotice(''), 3800)
     return () => window.clearTimeout(timeout)
   }, [notice])
 
   const navItems: { id: View; label: string; icon: string }[] = user.role === 'admin'
-    ? [{ id: 'overview', label: 'Overview', icon: '◫' }, { id: 'people', label: 'People', icon: '♙' }, { id: 'subjects', label: 'Subjects', icon: '▤' }, { id: 'quizzes', label: 'All quizzes', icon: '☷' }, { id: 'results', label: 'Results & reports', icon: '▥' }]
+    ? [{ id: 'overview', label: 'Overview', icon: '◫' }, { id: 'people', label: 'People', icon: '♙' }, { id: 'subjects', label: 'Subjects', icon: '▤' }, { id: 'quizzes', label: 'All quizzes', icon: '☷' }, { id: 'battles', label: 'Quiz battle', icon: '⚔' }, { id: 'results', label: 'Results & reports', icon: '▥' }]
     : user.role === 'teacher'
       ? [{ id: 'overview', label: 'Overview', icon: '◫' }, { id: 'quizzes', label: 'My quizzes', icon: '☷' }, { id: 'assignments', label: 'Assignments', icon: '✎' }, { id: 'battles', label: 'Quiz battle', icon: '⚔' }, { id: 'question-bank', label: 'Question bank', icon: '▤' }, { id: 'results', label: 'Class results', icon: '▥' }]
       : [{ id: 'overview', label: 'Overview', icon: '◫' }, { id: 'quizzes', label: 'Explore quizzes', icon: '☷' }, { id: 'assignments', label: 'Assignments', icon: '✎' }, { id: 'battles', label: 'Quiz battle', icon: '⚔' }, { id: 'leaderboard', label: 'Weekly ranking', icon: '♛' }, { id: 'results', label: 'My results', icon: '▥' }]
@@ -231,6 +352,7 @@ function Workspace({ user, onSignOut, isInstalled, onInstallApp }: {
   if (session) return <QuizRunner session={session} onExit={() => setSession(null)} onSubmit={finishQuiz} />
 
   return (
+    <>
     <div className="app-shell">
       <aside className="sidebar">
         <a className="brand" href="#" onClick={event => event.preventDefault()}><span className="brand-mark">Q</span> quizly</a>
@@ -240,13 +362,13 @@ function Workspace({ user, onSignOut, isInstalled, onInstallApp }: {
         </nav>
         <div className="sidebar-bottom">
           <div className="help-card"><span className="help-spark">✳</span><strong>Need a hand?</strong><span>Take a look at our getting started guide.</span><button onClick={() => setNotice('Ask your institution administrator if you need account or access help.')}>Get help <span>↗</span></button></div>
-          <div className="account-row"><div className="user-avatar">{initials(user.name)}</div><div className="account-info"><strong>{user.name}</strong><span>{capitalize(user.role)}</span></div><button className="icon-button logout" title="Sign out" onClick={onSignOut}>↪</button></div>
+          <div className="account-row">{user.role === 'admin' ? <><ProfileAvatar name={user.name} photoUrl={null} /><span className="account-info"><strong>{user.name}</strong><span>{capitalize(user.role)}</span></span></> : <button className="account-profile" onClick={() => setProfileOpen(true)} title="Edit your profile"><ProfileAvatar name={user.name} photoUrl={profilePhotoUrl} /><span className="account-info"><strong>{user.name}</strong><span>{capitalize(user.role)}</span></span></button>}<button className="icon-button logout" title="Sign out" onClick={onSignOut}>↪</button></div>
         </div>
       </aside>
       <main className="main-area">
         <header className="topbar">
           <div className="breadcrumb">Workspace <span>/</span> <strong>{navItems.find(item => item.id === view)?.label}</strong></div>
-          <div className="topbar-actions">{!isInstalled && <button className="button button-ghost install-button" onClick={() => void requestInstall()}>↓ Install</button>}<span className="today">{new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date())}</span><div className="user-avatar small">{initials(user.name)}</div></div>
+          <div className="topbar-actions">{!isInstalled && <button className="button button-ghost install-button" onClick={() => void requestInstall()}>↓ Install</button>}<span className="today">{new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date())}</span>{user.role === 'admin' ? <ProfileAvatar name={user.name} photoUrl={null} small /> : <button className="avatar-button" onClick={() => setProfileOpen(true)} title="Edit your profile"><ProfileAvatar name={user.name} photoUrl={profilePhotoUrl} small /></button>}</div>
         </header>
         <div className="content-wrap">
           {notice && <div className="toast success-toast">{notice}<button onClick={() => setNotice('')}>×</button></div>}
@@ -269,7 +391,147 @@ function Workspace({ user, onSignOut, isInstalled, onInstallApp }: {
         </div>
       </main>
     </div>
+    {profileOpen && user.role !== 'admin' && <ProfileEditor
+      user={user}
+      subjects={subjects}
+      photoUrl={profilePhotoUrl}
+      onClose={() => setProfileOpen(false)}
+      onSaved={updatedUser => {
+        onUserUpdated(updatedUser)
+        setNotice('Your profile has been updated.')
+        setProfileOpen(false)
+      }}
+      onPhotoUpdated={() => setPhotoReload(value => value + 1)}
+      onError={setError}
+    />}
+    </>
   )
+}
+
+function ProfileAvatar({ name, photoUrl, small = false }: { name: string; photoUrl: string | null; small?: boolean }) {
+  return <span className={`user-avatar${small ? ' small' : ''}${photoUrl ? ' has-photo' : ''}`}>
+    {photoUrl ? <img src={photoUrl} alt="" /> : initials(name)}
+  </span>
+}
+
+function ProfileEditor({ user, subjects, photoUrl, onClose, onSaved, onPhotoUpdated, onError }: {
+  user: User
+  subjects: Subject[]
+  photoUrl: string | null
+  onClose: () => void
+  onSaved: (user: User) => void
+  onPhotoUpdated: () => void
+  onError: (message: string) => void
+}) {
+  const [name, setName] = useState(user.name)
+  const [department, setDepartment] = useState(user.department || '')
+  const [semester, setSemester] = useState(user.semester || '')
+  const [bio, setBio] = useState(user.bio || '')
+  const baseSubjectIds = user.role === 'student' && user.subjectRequestStatus === 'pending'
+    ? user.requestedSubjectIds || []
+    : user.subjectIds || []
+  const [selectedSubjectIds, setSelectedSubjectIds] = useState(baseSubjectIds.map(subject => subject._id))
+  const [busy, setBusy] = useState(false)
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const [profileError, setProfileError] = useState('')
+
+  function reportError(message: string) {
+    setProfileError(message)
+    onError(message)
+  }
+
+  function sameIds(left: string[], right: string[]) {
+    return left.length === right.length && left.every(id => right.includes(id))
+  }
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setProfileError('')
+    setBusy(true)
+    const changedSubjects = !sameIds(selectedSubjectIds, baseSubjectIds.map(subject => subject._id))
+    const body: Record<string, unknown> = { name, department, semester, bio }
+    if (changedSubjects && user.role === 'teacher') body.subjectIds = selectedSubjectIds
+    if (changedSubjects && user.role === 'student') body.requestedSubjectIds = selectedSubjectIds
+    try {
+      const result = await api<{ user: User }>('/profile', {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      })
+      onSaved(result.user)
+    } catch (cause) {
+      reportError(getError(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function changePhoto(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    if (!file) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) {
+      reportError('Choose a JPG, PNG, or WebP image up to 2 MB.')
+      input.value = ''
+      return
+    }
+    setProfileError('')
+    setPhotoBusy(true)
+    try {
+      await uploadProfilePhoto(file)
+      onPhotoUpdated()
+    } catch (cause) {
+      reportError(getError(cause))
+    } finally {
+      setPhotoBusy(false)
+      input.value = ''
+    }
+  }
+
+  async function removePhoto() {
+    setProfileError('')
+    setPhotoBusy(true)
+    try {
+      await deleteProfilePhoto()
+      onPhotoUpdated()
+    } catch (cause) {
+      reportError(getError(cause))
+    } finally {
+      setPhotoBusy(false)
+    }
+  }
+
+  return <div className="profile-overlay" role="presentation" onMouseDown={event => {
+    if (event.target === event.currentTarget) onClose()
+  }}>
+    <section className="profile-dialog" role="dialog" aria-modal="true" aria-labelledby="profile-title">
+      <header className="profile-dialog-heading">
+        <div><span className="eyebrow">YOUR ACCOUNT</span><h2 id="profile-title">Edit profile</h2><p>Update your details and profile photo.</p></div>
+        <button className="icon-button profile-close" onClick={onClose} aria-label="Close profile editor">×</button>
+      </header>
+      {profileError && <p className="profile-error-message" role="alert">{profileError}</p>}
+      <div className="profile-photo-section">
+        <ProfileAvatar name={name || user.name} photoUrl={photoUrl} />
+        <div><strong>Profile photo</strong><span>JPG, PNG, or WebP · up to 2 MB</span></div>
+        <label className="button button-ghost button-small">{photoBusy ? 'Updating…' : 'Change photo'}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={event => void changePhoto(event)} disabled={photoBusy} /></label>
+        {photoUrl && <button className="table-link" onClick={() => void removePhoto()} disabled={photoBusy}>Remove</button>}
+      </div>
+      <form className="profile-form" onSubmit={event => void saveProfile(event)}>
+        <label>Full name<input value={name} onChange={event => setName(event.target.value)} maxLength={100} required /></label>
+        <label>Department<input value={department} onChange={event => setDepartment(event.target.value)} maxLength={120} placeholder="e.g. Computer Science" /></label>
+        <label>Semester<input value={semester} onChange={event => setSemester(event.target.value)} maxLength={80} placeholder="e.g. Semester 1" /></label>
+        <label className="profile-bio">Bio<textarea value={bio} onChange={event => setBio(event.target.value)} maxLength={500} rows={3} placeholder="A little about you" /></label>
+        <label className="profile-subjects">{user.role === 'teacher' ? 'Teaching subjects' : 'My subjects'}
+          <select multiple size={Math.min(subjects.length || 2, 5)} value={selectedSubjectIds} onChange={event => setSelectedSubjectIds(Array.from(event.target.selectedOptions, option => option.value))}>
+            {subjects.map(subject => <option key={subject._id} value={subject._id}>{subject.name} · {subject.code}</option>)}
+          </select>
+          <small>{user.role === 'teacher' ? 'Changes apply immediately. Hold Ctrl or Command to select multiple.' : 'Subject changes are sent to an admin for approval; your current access stays unchanged until approved.'}</small>
+        </label>
+        {user.role === 'student' && user.subjectRequestStatus === 'pending' && <p className="subject-request-status">Your latest subject change is waiting for admin approval.</p>}
+        {user.role === 'student' && user.subjectRequestStatus === 'rejected' && <p className="subject-request-status rejected">Your previous subject request was declined. You can update your selection and request again.</p>}
+        <footer className="profile-form-actions"><button type="button" className="button button-ghost" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button></footer>
+      </form>
+    </section>
+  </div>
 }
 
 function PageContent(props: {
@@ -393,6 +655,11 @@ function TeacherQuizzes(props: Parameters<typeof PageContent>[0]) {
   const [busy, setBusy] = useState(false)
   const [questions, setQuestions] = useState<Question[]>([{ prompt: '', options: ['', '', '', ''], correctOption: 0, marks: 1, questionType: 'multiple-choice', difficulty: 'medium' }])
   const [formDefaults, setFormDefaults] = useState<Quiz | null>(null)
+  const [aiSubjectId, setAiSubjectId] = useState('')
+  const [aiTopic, setAiTopic] = useState('')
+  const [aiQuestions, setAiQuestions] = useState<GeneratedQuestion[]>([])
+  const [aiSelectedIndexes, setAiSelectedIndexes] = useState<number[]>([])
+  const [aiGenerating, setAiGenerating] = useState(false)
 
   useEffect(() => {
     if (!showForm) return
@@ -405,6 +672,10 @@ function TeacherQuizzes(props: Parameters<typeof PageContent>[0]) {
     setEditing(null)
     setFormDefaults(null)
     setQuestions([{ prompt: '', options: ['', '', '', ''], correctOption: 0, marks: 1, questionType: 'multiple-choice', difficulty: 'medium' }])
+    setAiSubjectId('')
+    setAiTopic('')
+    setAiQuestions([])
+    setAiSelectedIndexes([])
     setShowForm(true)
   }
 
@@ -412,12 +683,71 @@ function TeacherQuizzes(props: Parameters<typeof PageContent>[0]) {
     setEditing(quiz)
     setFormDefaults(quiz)
     setQuestions(quiz.questions.map(question => ({ ...question, options: [...question.options] })))
+    setAiSubjectId(quiz.subjectId._id)
+    setAiTopic('')
+    setAiQuestions([])
+    setAiSelectedIndexes([])
     setSelected(null)
     setShowForm(true)
   }
 
   function addQuestion() {
     setQuestions(current => [...current, { prompt: '', options: ['', '', '', ''], correctOption: 0, marks: 1, questionType: 'multiple-choice', difficulty: 'medium' }])
+  }
+
+  async function generateQuizQuestions() {
+    if (!aiSubjectId) {
+      onError('Select the quiz subject before generating questions.')
+      return
+    }
+    if (!aiTopic.trim()) {
+      onError('Enter a topic for the AI-generated questions.')
+      return
+    }
+    setAiGenerating(true)
+    setAiQuestions([])
+    setAiSelectedIndexes([])
+    try {
+      const result = await api<{ questions: GeneratedQuestion[] }>('/ai/generate-questions', {
+        method: 'POST',
+        body: JSON.stringify({
+          subjectId: aiSubjectId,
+          topic: aiTopic.trim(),
+          difficulty: 'medium',
+          questionType: 'multiple-choice',
+          count: 10,
+        }),
+      })
+      setAiQuestions(result.questions)
+      onNotice(`${result.questions.length} MCQs generated. Select the questions to add to your quiz.`)
+    } catch (error) {
+      onError(getError(error))
+    } finally {
+      setAiGenerating(false)
+    }
+  }
+
+  function addSelectedAiQuestions() {
+    const selected = new Set(aiSelectedIndexes)
+    const selectedQuestions = aiQuestions
+      .filter((_question, index) => selected.has(index))
+      .map(question => ({
+        prompt: question.prompt,
+        options: [...question.options],
+        correctOption: question.correctOption,
+        marks: 1,
+        questionType: 'multiple-choice' as const,
+        topic: aiTopic.trim(),
+        difficulty: 'medium' as const,
+      }))
+    if (!selectedQuestions.length) return
+    setQuestions(current => [
+      ...current.filter(question => question.prompt.trim() || question.options.some(option => option.trim())),
+      ...selectedQuestions,
+    ])
+    setAiQuestions([])
+    setAiSelectedIndexes([])
+    onNotice(`${selectedQuestions.length} selected MCQs added to the quiz.`)
   }
 
   function changeQuestion(index: number, patch: Partial<Question>) {
@@ -488,7 +818,7 @@ function TeacherQuizzes(props: Parameters<typeof PageContent>[0]) {
       <PageHeading eyebrow="QUIZ BUILDER" title={editing ? 'Edit quiz' : 'Create a quiz'} description="Set the assessment rules, schedule and questions." action={<button className="button button-ghost" onClick={() => { setShowForm(false); setEditing(null) }}>← Back to quizzes</button>} />
       <form className="builder-form" onSubmit={saveQuiz}>
         <div className="form-section"><div className="form-section-title"><span>01</span><div><h3>Quiz details</h3><p>Set up the assessment and who can take it.</p></div></div>
-          <div className="field-grid"><label>Quiz title<input name="title" defaultValue={formDefaults?.title} placeholder="e.g. Introduction to Biology" required /></label><label>Subject<select name="subjectId" required defaultValue={formDefaults?.subjectId?._id || ''}><option value="" disabled>Select a subject</option>{subjects.map(subject => <option key={subject._id} value={subject._id}>{subject.name} ({subject.code})</option>)}</select></label>
+          <div className="field-grid"><label>Quiz title<input name="title" defaultValue={formDefaults?.title} placeholder="e.g. Introduction to Biology" required /></label><label>Subject<select name="subjectId" required value={aiSubjectId} onChange={event => { setAiSubjectId(event.target.value); setAiQuestions([]); setAiSelectedIndexes([]) }}><option value="" disabled>Select a subject</option>{subjects.map(subject => <option key={subject._id} value={subject._id}>{subject.name} ({subject.code})</option>)}</select></label>
           <label className="field-span">Description<textarea name="description" rows={2} defaultValue={formDefaults?.description} placeholder="A short note to help students prepare" /></label>
           <label>Duration (minutes)<input name="durationMinutes" type="number" min="1" max="240" defaultValue={formDefaults?.durationMinutes || 20} required /></label><label>Passing marks<input name="passingMarks" type="number" min="0" defaultValue={formDefaults?.passingMarks || 0} required /></label>
           <label>Opens at<input name="startsAt" type="datetime-local" defaultValue={toLocalInput(formDefaults?.startsAt)} /></label><label>Closes at<input name="endsAt" type="datetime-local" defaultValue={toLocalInput(formDefaults?.endsAt)} /></label>
@@ -499,6 +829,19 @@ function TeacherQuizzes(props: Parameters<typeof PageContent>[0]) {
           </div>
         </div>
         <div className="form-section"><div className="form-section-title"><span>02</span><div><h3>Questions</h3><p>Write questions or add items from your question bank.</p></div></div>
+          <section className="quiz-ai-generator" aria-label="Generate MCQs with AI">
+            <div><strong>Generate 10 MCQs from a topic</strong><p>Enter a topic only. Gemini will create editable suggestions; choose which ones to add.</p></div>
+            <label>Topic<input value={aiTopic} onChange={event => { setAiTopic(event.target.value); setAiQuestions([]); setAiSelectedIndexes([]) }} onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }} maxLength={120} placeholder="e.g. Cell structure" /></label>
+            <button type="button" className="button button-primary" onClick={() => void generateQuizQuestions()} disabled={aiGenerating || !aiSubjectId || !aiTopic.trim()}>{aiGenerating ? 'Generating…' : '✦ Generate MCQs'}</button>
+            {aiQuestions.length > 0 && <div className="quiz-ai-results">
+              <div className="quiz-ai-results-heading"><strong>{aiQuestions.length} generated MCQs</strong><div><button type="button" className="table-link" onClick={() => setAiSelectedIndexes(aiQuestions.map((_question, index) => index))}>Select all</button><button type="button" className="table-link" onClick={() => setAiSelectedIndexes([])}>Clear selection</button></div></div>
+              {aiQuestions.map((question, index) => <label className="quiz-ai-choice" key={`${index}-${question.prompt}`}>
+                <input type="checkbox" checked={aiSelectedIndexes.includes(index)} onChange={event => setAiSelectedIndexes(current => event.target.checked ? [...current, index] : current.filter(selectedIndex => selectedIndex !== index))} />
+                <span><strong>{question.prompt}</strong><span className="quiz-ai-options">{question.options.map((option, optionIndex) => <span className={optionIndex === question.correctOption ? 'correct' : ''} key={`${optionIndex}-${option}`}>{String.fromCharCode(65 + optionIndex)}. {option}{optionIndex === question.correctOption ? ' ✓' : ''}</span>)}</span></span>
+              </label>)}
+              <button type="button" className="button button-ghost button-small" disabled={!aiSelectedIndexes.length} onClick={addSelectedAiQuestions}>Add {aiSelectedIndexes.length || 'selected'} to quiz</button>
+            </div>}
+          </section>
           {bankQuestions.length > 0 && <label className="bank-import">Add from question bank<select defaultValue="" onChange={event => { if (event.target.value) addQuestionFromBank(event.target.value); event.target.value = '' }}><option value="">Choose a saved question…</option>{bankQuestions.map(question => <option key={question._id} value={question._id}>{question.prompt.slice(0, 90)}</option>)}</select></label>}
           <div className="question-builder-list">{questions.map((question, index) => <div className="question-builder" key={index}>
             <div className="question-builder-head"><strong>Question {String(index + 1).padStart(2, '0')}</strong><label className="marks-input">Marks <input type="number" min="1" value={question.marks} onChange={event => changeQuestion(index, { marks: Number(event.target.value) })} required /></label>{questions.length > 1 && <button type="button" className="table-link" onClick={() => setQuestions(current => current.filter((_, i) => i !== index))}>Remove</button>}</div>
@@ -708,7 +1051,7 @@ function QuestionBankPage({ subjects, onNotice, onError }: Parameters<typeof Pag
         <label>Topic<input name="topic" maxLength={120} placeholder="e.g. Cell structure" /></label>
         <label>Difficulty<select name="difficulty" defaultValue="medium"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label>
         <label>Question type<select name="questionType" defaultValue="multiple-choice"><option value="multiple-choice">Multiple choice</option><option value="true-false">True / False</option></select></label>
-        <label>Number<select name="count" defaultValue="3"><option value="1">1 question</option><option value="3">3 questions</option><option value="5">5 questions</option></select></label>
+        <label>Number<select name="count" defaultValue="3"><option value="1">1 question</option><option value="3">3 questions</option><option value="5">5 questions</option><option value="10">10 questions</option></select></label>
         <button className="button button-primary" disabled={generating || !subjects.length}>{generating ? 'Generating…' : '✦ Generate drafts'}</button>
       </form>
       {generatedQuestions.length > 0 && <div className="ai-draft-list">
@@ -1064,7 +1407,7 @@ function QuizBattlePage({ user, quizzes, onNotice, onError }: Parameters<typeof 
     : 0
 
   return <>
-    <PageHeading eyebrow="LIVE CHALLENGE" title="Quiz battle" description="Choose a quiz, build two sides, and race to answer each round correctly." />
+    <PageHeading eyebrow="LIVE CHALLENGE" title="Quiz battle" description={user.role === 'admin' ? 'Create battles from published quizzes and monitor battles across the institution.' : 'Choose a quiz, build two sides, and race to answer each round correctly.'} />
     <div className="battle-layout">
       <form className="subject-form battle-create-form" onSubmit={event => void createBattle(event)}>
         <div className="form-section-title"><span>⚔</span><div><h3>Create a battle</h3><p>Both sides compete on the same quiz questions.</p></div></div>
@@ -1098,7 +1441,7 @@ function QuizBattlePage({ user, quizzes, onNotice, onError }: Parameters<typeof 
         {!publishedQuizzes.length && <small className="builder-note">{user.role === 'teacher' ? 'Publish a quiz first to create a battle.' : 'No published quizzes are available to your account.'}</small>}
       </form>
       <section className="battle-list-panel">
-        <div className="table-heading"><div><h3>Your battles</h3><p>Battles you joined{user.role === 'teacher' ? ' or that use your quizzes' : ''} appear here.</p></div><button className="table-link" onClick={() => void refreshBattles()}>Refresh</button></div>
+        <div className="table-heading"><div><h3>{user.role === 'admin' ? 'All battles' : 'Your battles'}</h3><p>{user.role === 'admin' ? 'All battles in the institution.' : `Battles you joined${user.role === 'teacher' ? ' or that use your quizzes' : ''} appear here.`}</p></div><button className="table-link" onClick={() => void refreshBattles()}>Refresh</button></div>
         {loading ? <div className="empty-inline">Loading battles…</div> : battles.length ? <div className="battle-list">
           {battles.map(battle => <button type="button" className={`battle-list-item${selectedBattle?._id === battle._id ? ' selected' : ''}`} key={battle._id} onClick={() => { setSelectedBattle(battle); setNow(Date.now()) }}>
             <span className="battle-list-icon">⚔</span><span><strong>{battle.quizTitle}</strong><small>{battle.teams.map(team => team.name).join(' vs ')}</small></span><span className={`result-badge ${battle.status === 'completed' ? 'passed' : 'pending'}`}>{capitalize(battle.status)}</span>
@@ -1200,6 +1543,59 @@ function StudentResults({ attempts }: Parameters<typeof PageContent>[0]) {
 function PeoplePage({ users, subjects, onRefresh, onNotice, onError }: Parameters<typeof PageContent>[0]) {
   const [showForm, setShowForm] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [invites, setInvites] = useState<TeacherInvite[]>([])
+  const [invitesLoading, setInvitesLoading] = useState(true)
+  const [inviteBusy, setInviteBusy] = useState(false)
+  const [newInviteCode, setNewInviteCode] = useState('')
+  const [reviewingRequestId, setReviewingRequestId] = useState('')
+
+  const refreshInvites = useCallback(async () => {
+    try {
+      setInvites(await api<TeacherInvite[]>('/teacher-invites'))
+    } catch (error) {
+      onError(getError(error))
+    } finally {
+      setInvitesLoading(false)
+    }
+  }, [onError])
+
+  useEffect(() => { void refreshInvites() }, [refreshInvites])
+
+  async function createTeacherInvite() {
+    setInviteBusy(true)
+    try {
+      const invite = await api<{ code: string }>('/teacher-invites', { method: 'POST' })
+      setNewInviteCode(invite.code)
+      await refreshInvites()
+      onNotice('Shared teacher invite created. Copy it now; it will not be shown again.')
+    } catch (error) {
+      onError(getError(error))
+    } finally {
+      setInviteBusy(false)
+    }
+  }
+
+  async function copyTeacherInvite() {
+    try {
+      await navigator.clipboard.writeText(newInviteCode)
+      onNotice('Teacher invite code copied to clipboard.')
+    } catch {
+      onError('Could not access the clipboard. Select and copy the invite code manually.')
+    }
+  }
+
+  async function revokeTeacherInvite(invite: TeacherInvite) {
+    if (!window.confirm('Revoke the shared teacher invite? Every teacher will need a new code to register.')) return
+    try {
+      await api(`/teacher-invites/${invite._id}`, { method: 'DELETE' })
+      setNewInviteCode('')
+      await refreshInvites()
+      onNotice('Teacher invite revoked.')
+    } catch (error) {
+      onError(getError(error))
+    }
+  }
+
   async function createUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -1228,6 +1624,18 @@ function PeoplePage({ users, subjects, onRefresh, onNotice, onError }: Parameter
       onError(getError(error))
     }
   }
+  async function reviewSubjectRequest(person: User, decision: 'approved' | 'rejected') {
+    setReviewingRequestId(person._id)
+    try {
+      await api(`/users/${person._id}/subject-request`, { method: 'PATCH', body: JSON.stringify({ decision }) })
+      await onRefresh()
+      onNotice(decision === 'approved' ? `${person.name}’s subject request was approved.` : `${person.name}’s subject request was rejected.`)
+    } catch (error) {
+      onError(getError(error))
+    } finally {
+      setReviewingRequestId('')
+    }
+  }
   return <>
     <PageHeading eyebrow="DIRECTORY" title="People" description="Manage account access across your institution." action={<button className="button button-primary" onClick={() => setShowForm(value => !value)}>{showForm ? '× Cancel' : '＋ Add person'}</button>} />
     {showForm && <form className="inline-form user-create-form" onSubmit={createUser}><div className="inline-form-title"><h3>Create an account</h3><p>Set up a teacher, student or administrator.</p></div>
@@ -1236,18 +1644,43 @@ function PeoplePage({ users, subjects, onRefresh, onNotice, onError }: Parameter
       <label className="field-span">Subjects for this student <select name="subjectIds" multiple size={Math.min(subjects.length || 2, 4)}>{subjects.map(subject => <option key={subject._id} value={subject._id}>{subject.name}</option>)}</select><small>Optional. Hold Ctrl to select multiple.</small></label>
       <button className="button button-primary" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</button>
     </form>}
+    <section className="teacher-invite-panel">
+      <div className="teacher-invite-heading">
+        <div><span className="eyebrow">STAFF ACCESS</span><h2>Teacher invitations</h2><p>Create one shared code that multiple teachers can use to register. It does not expire and can be revoked or replaced by an admin. Keep it private: anyone with the code can sign up as a teacher.</p></div>
+      </div>
+      <div className="teacher-invite-create">
+        <button className="button button-primary" onClick={() => void createTeacherInvite()} disabled={inviteBusy || invitesLoading || invites.some(invite => invite.isActive)}>{inviteBusy ? 'Creating…' : '＋ Create shared invite'}</button>
+        {invites.some(invite => invite.isActive) && <small>An active shared code already exists. Revoke it below before replacing it.</small>}
+      </div>
+      {newInviteCode && <div className="teacher-invite-reveal" role="status">
+        <div><strong>Share this reusable code privately with trusted teachers</strong><p>It does not expire and can be reused by multiple teachers. After signup, each teacher signs in with their own password.</p></div>
+        <code>{newInviteCode}</code>
+        <div className="teacher-invite-actions"><button className="button button-ghost button-small" onClick={() => void copyTeacherInvite()}>Copy code</button><button className="table-link" onClick={() => setNewInviteCode('')}>Hide</button></div>
+      </div>}
+      <div className="teacher-invite-list">
+        {invites.length ? invites.map(invite => {
+          const status = invite.isActive ? 'Active' : 'Revoked'
+          return <div className="teacher-invite-row" key={invite._id}>
+            <div><strong>{status}</strong><span>{status === 'Active' ? 'Shared teacher code · ' : 'Previous shared code · '}Created {new Date(invite.createdAt).toLocaleDateString()}</span></div>
+            {status === 'Active' && <button className="table-link" onClick={() => void revokeTeacherInvite(invite)}>Revoke</button>}
+          </div>
+        }) : <p className="teacher-invite-empty">No teacher invites created yet.</p>}
+      </div>
+    </section>
     <div className="table-card"><div className="table-heading"><div><h3>All accounts</h3><p>{users.length} people in your workspace</p></div><div className="role-legend"><span><i className="legend-dot admin-dot" /> Admin</span><span><i className="legend-dot teacher-dot" /> Teacher</span><span><i className="legend-dot student-dot" /> Student</span></div></div>
-      <div className="table-scroll"><table><thead><tr><th>Person</th><th>Role</th><th>Department / semester</th><th>Subjects</th><th>Status</th><th></th></tr></thead><tbody>{users.map(person => <tr key={person._id}><td><div className="table-user"><div className="user-avatar tiny">{initials(person.name)}</div><div><strong>{person.name}</strong><small>{person.email}</small></div></div></td><td><span className={`role-pill ${person.role}`}>{capitalize(person.role)}</span></td><td>{[person.department, person.semester].filter(Boolean).join(' · ') || '—'}</td><td>{person.role === 'student' ? <StudentSubjectEditor key={`${person._id}-${person.subjectIds?.map(subject => subject._id).join(',') || ''}`} person={person} subjects={subjects} onUpdated={onRefresh} onNotice={onNotice} onError={onError} /> : '—'}</td><td><span className={`account-status ${person.active ? 'active' : 'inactive'}`}><i />{person.active ? 'Active' : 'Inactive'}</span></td><td><button className="table-link" onClick={() => void toggleUser(person)}>{person.active ? 'Deactivate' : 'Activate'}</button></td></tr>)}</tbody></table></div>
+      <div className="table-scroll"><table><thead><tr><th>Person</th><th>Role</th><th>Department / semester</th><th>Subjects</th><th>Status</th><th></th></tr></thead><tbody>{users.map(person => <tr key={person._id}><td><div className="table-user"><div className="user-avatar tiny">{initials(person.name)}</div><div><strong>{person.name}</strong><small>{person.email}</small></div></div></td><td><span className={`role-pill ${person.role}`}>{capitalize(person.role)}</span></td><td>{[person.department, person.semester].filter(Boolean).join(' · ') || '—'}</td><td>{person.role === 'student' ? <StudentSubjectEditor key={`${person._id}-${person.subjectIds?.map(subject => subject._id).join(',') || ''}`} person={person} subjects={subjects} onUpdated={onRefresh} onNotice={onNotice} onError={onError} onReview={decision => void reviewSubjectRequest(person, decision)} reviewBusy={reviewingRequestId === person._id} /> : '—'}</td><td><span className={`account-status ${person.active ? 'active' : 'inactive'}`}><i />{person.active ? 'Active' : 'Inactive'}</span></td><td><button className="table-link" onClick={() => void toggleUser(person)}>{person.active ? 'Deactivate' : 'Activate'}</button></td></tr>)}</tbody></table></div>
     </div>
   </>
 }
 
-function StudentSubjectEditor({ person, subjects, onUpdated, onNotice, onError }: {
+function StudentSubjectEditor({ person, subjects, onUpdated, onNotice, onError, onReview, reviewBusy }: {
   person: User
   subjects: Subject[]
   onUpdated: () => Promise<void>
   onNotice: (message: string) => void
   onError: (message: string) => void
+  onReview: (decision: 'approved' | 'rejected') => void
+  reviewBusy: boolean
 }) {
   const [selectedIds, setSelectedIds] = useState((person.subjectIds || []).map(subject => subject._id))
   const [busy, setBusy] = useState(false)
@@ -1263,7 +1696,9 @@ function StudentSubjectEditor({ person, subjects, onUpdated, onNotice, onError }
       setBusy(false)
     }
   }
-  return <div className="subject-assignment"><select multiple size={2} value={selectedIds} onChange={event => setSelectedIds(Array.from(event.target.selectedOptions, option => option.value))} aria-label={`Subjects assigned to ${person.name}`}>{subjects.map(subject => <option key={subject._id} value={subject._id}>{subject.code}</option>)}</select><button className="table-link" disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</button></div>
+  return <div className="subject-assignment"><select multiple size={2} value={selectedIds} onChange={event => setSelectedIds(Array.from(event.target.selectedOptions, option => option.value))} aria-label={`Subjects assigned to ${person.name}`}>{subjects.map(subject => <option key={subject._id} value={subject._id}>{subject.code}</option>)}</select><button className="table-link" disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</button>
+    {person.subjectRequestStatus === 'pending' && <div className="admin-subject-request"><strong>Requested: {(person.requestedSubjectIds || []).map(subject => subject.code).join(', ') || 'No subjects'}</strong><button className="table-link" disabled={reviewBusy} onClick={() => onReview('approved')}>{reviewBusy ? 'Reviewing…' : 'Approve'}</button><button className="table-link reject-request" disabled={reviewBusy} onClick={() => onReview('rejected')}>Reject</button></div>}
+  </div>
 }
 
 function SubjectsPage({ subjects, onRefresh, onNotice, onError }: Parameters<typeof PageContent>[0]) {

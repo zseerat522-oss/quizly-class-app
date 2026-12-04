@@ -6,12 +6,29 @@ const userSchema = new Schema({
   name: { type: String, required: true, trim: true },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true, select: false },
+  passwordResetTokenHash: { type: String, default: null, select: false },
+  passwordResetExpiresAt: { type: Date, default: null, select: false },
   role: { type: String, enum: ['admin', 'teacher', 'student'], default: 'student' },
   subjectIds: [{ type: Schema.Types.ObjectId, ref: 'Subject' }],
+  requestedSubjectIds: [{ type: Schema.Types.ObjectId, ref: 'Subject' }],
+  subjectRequestStatus: { type: String, enum: ['none', 'pending', 'approved', 'rejected'], default: 'none' },
+  subjectRequestReviewedAt: { type: Date, default: null },
+  subjectRequestReviewedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   department: { type: String, trim: true, default: '' },
   semester: { type: String, trim: true, default: '' },
+  bio: { type: String, trim: true, default: '', maxlength: 500 },
+  profilePhoto: { type: Buffer, default: null, select: false },
+  profilePhotoMimeType: { type: String, enum: ['image/jpeg', 'image/png', 'image/webp', null], default: null, select: false },
   active: { type: Boolean, default: true },
 }, { timestamps: true })
+
+const teacherInviteSchema = new Schema({
+  tokenHash: { type: String, required: true, unique: true, select: false },
+  createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  isActive: { type: Boolean, default: true, select: false },
+  revokedAt: { type: Date, default: null },
+}, { timestamps: true })
+teacherInviteSchema.index({ isActive: 1 }, { unique: true, partialFilterExpression: { isActive: true } })
 
 const subjectSchema = new Schema({
   name: { type: String, required: true, trim: true },
@@ -136,7 +153,7 @@ const quizBattleSchema = new Schema({
   durationMinutes: { type: Number, required: true, min: 1 },
   teacherId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   creatorId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-  creatorRole: { type: String, enum: ['teacher', 'student'], required: true },
+  creatorRole: { type: String, enum: ['admin', 'teacher', 'student'], required: true },
   format: { type: String, enum: ['individual', 'team'], required: true },
   teams: { type: [battleTeamSchema], required: true, validate: value => value.length === 2 },
   participants: { type: [battleParticipantSchema], required: true },
@@ -161,6 +178,7 @@ attemptSchema.index(
 )
 
 export const User = model('User', userSchema)
+export const TeacherInvite = model('TeacherInvite', teacherInviteSchema)
 export const Subject = model('Subject', subjectSchema)
 export const QuestionBank = model('QuestionBank', questionBankSchema)
 export const Quiz = model('Quiz', quizSchema)
