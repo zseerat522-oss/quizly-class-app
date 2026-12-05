@@ -120,9 +120,9 @@ app.post('/api/auth/forgot-password', rateLimit({
         await mailer.sendMail({
           from: process.env.SMTP_FROM,
           to: user.email,
-          subject: 'Reset your Quiz Nova password',
-          text: `Use this link to set a new Quiz Nova password. It expires in 30 minutes:\n\n${resetUrl}\n\nIf you did not request this, you can ignore this email.`,
-          html: `<p>Use this link to set a new Quiz Nova password. It expires in 30 minutes.</p><p><a href="${resetUrl}">Reset your Quiz Nova password</a></p><p>If you did not request this, you can ignore this email.</p>`,
+          subject: 'Reset your Quizly password',
+          text: `Use this link to set a new Quizly password. It expires in 30 minutes:\n\n${resetUrl}\n\nIf you did not request this, you can ignore this email.`,
+          html: `<p>Use this link to set a new Quizly password. It expires in 30 minutes.</p><p><a href="${resetUrl}">Reset your Quizly password</a></p><p>If you did not request this, you can ignore this email.</p>`,
         })
       } catch (error) {
         console.error('Unable to send a password reset email:', error)

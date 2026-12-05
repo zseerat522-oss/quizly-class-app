@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Quiz Nova — Learning & Quizzes",
-  "short_name": "Quiz Nova",
-  "description": "Take quizzes, submit assignments, and track learning progress with Quiz Nova.",
+  "name": "Quizly — Learning & Quizzes",
+  "short_name": "Quizly",
+  "description": "Take quizzes, submit assignments, and track learning progress with Quizly.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
