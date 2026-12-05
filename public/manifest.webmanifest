@@ -1,13 +1,13 @@
 {
   "id": "/",
-  "name": "Quizly — Learning & Quizzes",
-  "short_name": "Quizly",
-  "description": "Take quizzes, submit assignments, and track learning progress with Quizly.",
+  "name": "Quiz Nova — Learning & Quizzes",
+  "short_name": "Quiz Nova",
+  "description": "Take quizzes, submit assignments, and track learning progress with Quiz Nova.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f8f9fc",
-  "theme_color": "#6959db",
+  "background_color": "#101326",
+  "theme_color": "#101326",
   "orientation": "any",
   "icons": [
     {

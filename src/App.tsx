@@ -3,6 +3,7 @@ import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 import { api, authenticatedImageUrl, deleteProfilePhoto, downloadAuthenticatedFile, getError, uploadProfilePhoto } from './api'
 import type { Assignment, AssignmentSubmission, Attempt, BankQuestion, Question, Quiz, QuizBattle, Role, Subject, TeacherInvite, User, WeeklyLeaderboard } from './api'
 import './App.css'
+import './nova.css'
 
 type View = 'overview' | 'quizzes' | 'results' | 'people' | 'subjects' | 'question-bank' | 'assignments' | 'battles' | 'leaderboard'
 type QuizSession = { attempt: Attempt; quiz: Quiz }
@@ -158,12 +159,12 @@ function LoginScreen({ onSubmit, error }: {
   const title = mode === 'register'
     ? signupRole === 'teacher' ? 'Create your teacher account' : 'Start learning today'
     : mode === 'forgot' ? 'Reset your password'
-      : mode === 'reset' ? 'Choose a new password' : 'Sign in to Quizly'
+      : mode === 'reset' ? 'Choose a new password' : 'Sign in to Quiz Nova'
 
   return (
     <main className="auth-layout">
       <section className="auth-visual">
-        <div className="brand brand-light"><span className="brand-mark">Q</span> quizly</div>
+        <div className="brand brand-light"><span className="brand-mark">Q</span> Quiz Nova</div>
         <div className="auth-copy">
           <span className="eyebrow">A smarter way to assess</span>
           <h1>Learning, measured<br />one quiz at a time.</h1>
@@ -176,21 +177,21 @@ function LoginScreen({ onSubmit, error }: {
         <div className="visual-foot">Thoughtful assessments. Better outcomes.</div>
       </section>
       <section className="auth-panel">
-        <div className="mobile-brand brand"><span className="brand-mark">Q</span> quizly</div>
+        <div className="mobile-brand brand"><span className="brand-mark">Q</span> Quiz Nova</div>
         <div className="auth-form-wrap">
           <span className="eyebrow">{registering ? 'Create your account' : recovery ? 'ACCOUNT RECOVERY' : 'Welcome back'}</span>
           <h2>{title}</h2>
           <p className="muted">{registering
             ? signupRole === 'teacher'
-              ? 'Join Quizly as an educator and build engaging classroom assessments.'
+              ? 'Join Quiz Nova as an educator and build engaging classroom assessments.'
               : 'Set up your student account in a few seconds.'
             : mode === 'forgot' ? 'Enter your registered email and we’ll send you a reset link.'
-              : mode === 'reset' ? 'Choose a new password for your Quizly account.'
+              : mode === 'reset' ? 'Choose a new password for your Quiz Nova account.'
                 : 'Enter your details to access your workspace.'}</p>
           <form className="stack-form" onSubmit={handleSubmit}>
             {registering && <>
               <fieldset className="signup-role-picker">
-                <legend>I’m joining Quizly as a</legend>
+                <legend>I’m joining Quiz Nova as a</legend>
                 <div className="signup-role-options">
                   {(['student', 'teacher'] as const).map(role => (
                     <label className={`signup-role-option${signupRole === role ? ' selected' : ''}`} key={role}>
@@ -227,7 +228,7 @@ function LoginScreen({ onSubmit, error }: {
                   : mode === 'reset' ? 'Save new password' : 'Sign in'} <span aria-hidden="true">→</span></button>
           </form>
           {mode === 'login' && <p className="auth-switch"><button onClick={() => { setMode('forgot'); setFormError(''); setMessage('') }}>Forgot password?</button></p>}
-          {mode !== 'reset' && <p className="auth-switch">{registering ? 'Already have an account?' : mode === 'forgot' ? 'Remembered your password?' : mode === 'login' ? 'New to Quizly?' : ''} {mode !== 'forgot' && <button onClick={() => { setMode(registering ? 'login' : 'register'); setFormError(''); setMessage('') }}>{registering ? 'Sign in' : 'Create a student account'}</button>} {mode === 'forgot' && <button onClick={() => { setMode('login'); setFormError(''); setMessage('') }}>Sign in</button>}</p>}
+          {mode !== 'reset' && <p className="auth-switch">{registering ? 'Already have an account?' : mode === 'forgot' ? 'Remembered your password?' : mode === 'login' ? 'New to Quiz Nova?' : ''} {mode !== 'forgot' && <button onClick={() => { setMode(registering ? 'login' : 'register'); setFormError(''); setMessage('') }}>{registering ? 'Sign in' : 'Create a student account'}</button>} {mode === 'forgot' && <button onClick={() => { setMode('login'); setFormError(''); setMessage('') }}>Sign in</button>}</p>}
           {mode === 'login' && <p className="auth-note">Create a student account or join as a teacher with your institution’s invite code.</p>}
         </div>
       </section>
@@ -342,8 +343,8 @@ function Workspace({ user, onUserUpdated, onSignOut, isInstalled, onInstallApp }
       if (await onInstallApp()) return
       const isAppleMobile = /iPhone|iPad|iPod/i.test(navigator.userAgent)
       setNotice(isAppleMobile
-        ? 'To install Quizly, tap Share in Safari, then choose Add to Home Screen.'
-        : 'To install Quizly, open your browser menu and choose Install app or Add to Home screen.')
+        ? 'To install Quiz Nova, tap Share in Safari, then choose Add to Home Screen.'
+        : 'To install Quiz Nova, open your browser menu and choose Install app or Add to Home screen.')
     } catch (cause) {
       setError(getError(cause))
     }
@@ -355,7 +356,7 @@ function Workspace({ user, onUserUpdated, onSignOut, isInstalled, onInstallApp }
     <>
     <div className="app-shell">
       <aside className="sidebar">
-        <a className="brand" href="#" onClick={event => event.preventDefault()}><span className="brand-mark">Q</span> quizly</a>
+        <a className="brand" href="#" onClick={event => event.preventDefault()}><span className="brand-mark">Q</span> Quiz Nova</a>
         <div className="workspace-label">WORKSPACE</div>
         <nav className="side-nav">
           {navItems.map(item => <button key={item.id} className={view === item.id ? 'nav-item active' : 'nav-item'} onClick={() => setView(item.id)}><span className="nav-icon">{item.icon}</span>{item.label}{item.id === 'quizzes' && user.role === 'student' && <span className="nav-count">{quizzes.length}</span>}</button>)}
@@ -599,7 +600,7 @@ function Overview(props: Parameters<typeof PageContent>[0]) {
         </>}
       </div>
       <section className="section-block">
-        <div className="section-heading"><div><h2>{student ? 'Pick up where you left off' : user.role === 'teacher' ? 'Recent quizzes' : 'Recent activity'}</h2><p>{student ? 'Your next small win is just a quiz away.' : user.role === 'teacher' ? 'Your assessments, all in one place.' : 'A snapshot of the Quizly community.'}</p></div><button className="text-button" onClick={() => onSelectView(user.role === 'admin' ? 'people' : 'quizzes')}>{student ? 'Browse quizzes' : user.role === 'admin' ? 'Manage people' : 'View all quizzes'} <span>→</span></button></div>
+        <div className="section-heading"><div><h2>{student ? 'Pick up where you left off' : user.role === 'teacher' ? 'Recent quizzes' : 'Recent activity'}</h2><p>{student ? 'Your next small win is just a quiz away.' : user.role === 'teacher' ? 'Your assessments, all in one place.' : 'A snapshot of the Quiz Nova community.'}</p></div><button className="text-button" onClick={() => onSelectView(user.role === 'admin' ? 'people' : 'quizzes')}>{student ? 'Browse quizzes' : user.role === 'admin' ? 'Manage people' : 'View all quizzes'} <span>→</span></button></div>
         {latest.length ? <div className="quiz-card-grid">{latest.map(quiz => <QuizCard key={quiz._id} quiz={quiz} student={student} onStart={props.onStart} onSelect={() => onSelectView('quizzes')} />)}</div> : <EmptyState title={student ? 'No quizzes yet' : 'Nothing here just yet'} text={student ? 'Published quizzes will appear here when they’re ready.' : user.role === 'teacher' ? 'Create your first quiz to get started.' : 'Once teachers publish quizzes, they’ll show up here.'} action={user.role === 'teacher' ? 'Create a quiz' : undefined} onAction={() => onSelectView('quizzes')} />}
       </section>
     </>
@@ -1051,7 +1052,7 @@ function QuestionBankPage({ subjects, onNotice, onError }: Parameters<typeof Pag
         <label>Topic<input name="topic" maxLength={120} placeholder="e.g. Cell structure" /></label>
         <label>Difficulty<select name="difficulty" defaultValue="medium"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label>
         <label>Question type<select name="questionType" defaultValue="multiple-choice"><option value="multiple-choice">Multiple choice</option><option value="true-false">True / False</option></select></label>
-        <label>Number<select name="count" defaultValue="3"><option value="1">1 question</option><option value="3">3 questions</option><option value="5">5 questions</option><option value="10">10 questions</option></select></label>
+        <label>Number of questions (1–50)<input name="count" type="number" min="1" max="50" defaultValue="3" required /></label>
         <button className="button button-primary" disabled={generating || !subjects.length}>{generating ? 'Generating…' : '✦ Generate drafts'}</button>
       </form>
       {generatedQuestions.length > 0 && <div className="ai-draft-list">
@@ -1810,7 +1811,7 @@ function QuizRunner({ session, onExit, onSubmit }: { session: QuizSession; onExi
   if (submitting) return <div className="submit-screen"><div className="submit-check">✓</div><h1>Submitting your quiz…</h1><p>Your answers are being saved and scored.</p></div>
 
   return <main className="quiz-runner">
-    <header className="runner-topbar"><a className="brand" href="#" onClick={event => event.preventDefault()}><span className="brand-mark">Q</span> quizly</a><div className="runner-title"><span>{quiz.subjectId?.name}</span><strong>{quiz.title}</strong></div><div className={remaining < 60_000 ? 'timer urgent' : 'timer'}><span>◷</span><div><small>TIME REMAINING</small><strong>{String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</strong></div></div></header>
+    <header className="runner-topbar"><a className="brand" href="#" onClick={event => event.preventDefault()}><span className="brand-mark">Q</span> Quiz Nova</a><div className="runner-title"><span>{quiz.subjectId?.name}</span><strong>{quiz.title}</strong></div><div className={remaining < 60_000 ? 'timer urgent' : 'timer'}><span>◷</span><div><small>TIME REMAINING</small><strong>{String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</strong></div></div></header>
     <div className="runner-layout">
       <aside className="question-sidebar"><div className="question-nav-title"><div><strong>Questions</strong><span>{answered} of {quiz.questions.length} answered</span></div><span className="progress-count">{answered}/{quiz.questions.length}</span></div><div className="question-nav-grid">{quiz.questions.map((question, index) => <button key={question._id || index} onClick={() => setCurrent(index)} className={`${index === current ? 'current ' : ''}${responses[question._id || ''] !== undefined ? 'answered' : ''}`}>{String(index + 1).padStart(2, '0')}</button>)}</div><div className="runner-legend"><span><i className="legend-current" />Current</span><span><i className="legend-answered" />Answered</span><span><i className="legend-unanswered" />Unanswered</span></div><div className="save-indicator"><span className={saveError ? 'save-dot failed' : 'save-dot'} />{saveError || (saving ? 'Saving your answers…' : 'Your progress is saved automatically')}</div></aside>
       <section className="question-stage"><div className="question-stage-top"><span className="eyebrow">{quiz.subjectId?.code || 'QUIZ'} · QUESTION {String(current + 1).padStart(2, '0')} OF {quiz.questions.length}</span><span className="marks-tag">{currentQuestion?.marks} {currentQuestion?.marks === 1 ? 'mark' : 'marks'}</span></div><div className="question-content"><h1>{currentQuestion?.prompt}</h1><p>Choose one answer from the options below.</p><div className="answer-options">{currentQuestion?.options.map((option, index) => <button key={index} className={responses[questionId] === index ? 'answer-option selected' : 'answer-option'} onClick={() => selectAnswer(index)}><span className="answer-letter">{String.fromCharCode(65 + index)}</span><span>{option}</span><span className="answer-radio">{responses[questionId] === index && <i />}</span></button>)}</div></div><div className="question-controls"><button className="button button-ghost" disabled={current === 0} onClick={() => setCurrent(value => value - 1)}>← Previous</button><span>{saving ? 'Saving…' : 'Answers save automatically'}</span>{current < quiz.questions.length - 1 ? <button className="button button-primary" onClick={() => setCurrent(value => value + 1)}>Next question <span>→</span></button> : <button className="button button-primary" onClick={() => void submit()}>Submit quiz <span>→</span></button>}</div></section>

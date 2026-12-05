@@ -1,8 +1,8 @@
-# Quizly — Online Quiz Management System
+# Quiz Nova — Smart Cloud Based Quiz Platform
 
 A responsive full-stack assessment platform built with React, TypeScript, Express, Node.js and MongoDB. It includes role-specific administrator, teacher and student workspaces, server-graded quiz attempts, a reusable question bank, reporting and production deployment configuration.
 
-Quizly can be installed from a supported mobile or desktop browser as a Progressive Web App (PWA). On Android/Chrome, use the Install button in the app or the browser menu; on iPhone/iPad, open the site in Safari and choose Share → Add to Home Screen. The app shell and previously loaded static assets can be available offline, but signing in, quizzes, battles, assignments and other data features require an internet connection.
+Quiz Nova can be installed from a supported mobile or desktop browser as a Progressive Web App (PWA). On Android/Chrome, use the Install button in the app or the browser menu; on iPhone/iPad, open the site in Safari and choose Share → Add to Home Screen. The app shell and previously loaded static assets can be available offline, but signing in, quizzes, battles, assignments and other data features require an internet connection.
 
 ## Features
 
@@ -98,7 +98,7 @@ Students can register directly from the sign-in page. To invite teachers, sign i
 
 The app can also be deployed to Vercel's free Hobby plan for a class or personal project. The Vite frontend is served as static output and `api/index.js` routes API requests to the Express application. Import the GitHub repository into Vercel; `vercel.json` supplies the build, output and routing configuration. Configure `MONGODB_URI`, `JWT_SECRET`, `ADMIN_NAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the Vercel project environment settings. Use a MongoDB Atlas database user created for this app, and allow database access from the deployed service's outbound IP ranges where possible.
 
-Teachers can generate up to 10 MCQ suggestions from a topic while building a quiz, then select which to add; they can also generate question-bank drafts with Gemini. To enable either feature, add `GEMINI_API_KEY` as a server-side environment variable in Vercel (Project Settings → Environment Variables) or locally in `.env`, then redeploy/restart the server. Keep the key private; generated questions must be reviewed by the teacher before they are saved. The generation endpoint limits requests.
+Teachers can generate up to 10 MCQ suggestions from a topic while building a quiz, then select which to add; they can also generate 1–50 question-bank drafts per request with Gemini. To enable either feature, add `GEMINI_API_KEY` as a server-side environment variable in Vercel (Project Settings → Environment Variables) or locally in `.env`, then redeploy/restart the server. The default model is `gemini-3.5-flash-lite`; optionally set `GEMINI_MODEL` to another supported model. Keep the key private; generated questions must be reviewed by the teacher before they are saved. The generation endpoint limits requests.
 
 To deploy:
 

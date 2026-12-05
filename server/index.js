@@ -120,9 +120,9 @@ app.post('/api/auth/forgot-password', rateLimit({
         await mailer.sendMail({
           from: process.env.SMTP_FROM,
           to: user.email,
-          subject: 'Reset your Quizly password',
-          text: `Use this link to set a new Quizly password. It expires in 30 minutes:\n\n${resetUrl}\n\nIf you did not request this, you can ignore this email.`,
-          html: `<p>Use this link to set a new Quizly password. It expires in 30 minutes.</p><p><a href="${resetUrl}">Reset your Quizly password</a></p><p>If you did not request this, you can ignore this email.</p>`,
+          subject: 'Reset your Quiz Nova password',
+          text: `Use this link to set a new Quiz Nova password. It expires in 30 minutes:\n\n${resetUrl}\n\nIf you did not request this, you can ignore this email.`,
+          html: `<p>Use this link to set a new Quiz Nova password. It expires in 30 minutes.</p><p><a href="${resetUrl}">Reset your Quiz Nova password</a></p><p>If you did not request this, you can ignore this email.</p>`,
         })
       } catch (error) {
         console.error('Unable to send a password reset email:', error)
@@ -580,20 +580,25 @@ app.post('/api/ai/generate-questions', authenticate, allow('teacher'), rateLimit
     if (!mongoose.isValidObjectId(subjectId)
       || !['easy', 'medium', 'hard'].includes(difficulty)
       || !['multiple-choice', 'true-false'].includes(questionType)
-      || !Number.isInteger(count) || count < 1 || count > 10
+      || !Number.isInteger(count) || count < 1 || count > 50
       || typeof topic !== 'string' || topic.length > 120) {
-      return res.status(400).json({ message: 'Choose a valid subject, difficulty, question type and 1–10 questions.' })
+      return res.status(400).json({ message: 'Choose a valid subject, difficulty, question type and 1–50 questions.' })
     }
     const subject = await Subject.findById(subjectId).select('name')
     if (!subject) return res.status(400).json({ message: 'Choose a valid subject.' })
-    if (!process.env.GEMINI_API_KEY) {
+    const apiKey = process.env.GEMINI_API_KEY?.trim()
+    if (!apiKey) {
       return res.status(503).json({ message: 'AI generation is not configured yet. Add GEMINI_API_KEY in the hosting settings.' })
     }
 
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`, {
+    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite'
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(30_000),
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      signal: AbortSignal.timeout(45_000),
       body: JSON.stringify({
         contents: [{
           parts: [{
@@ -602,6 +607,7 @@ app.post('/api/ai/generate-questions', authenticate, allow('teacher'), rateLimit
         }],
         generationConfig: {
           responseMimeType: 'application/json',
+          maxOutputTokens: 16_384,
           responseSchema: {
             type: 'OBJECT',
             properties: {
@@ -626,16 +632,37 @@ app.post('/api/ai/generate-questions', authenticate, allow('teacher'), rateLimit
 
     if (!response.ok) {
       if (response.status === 429) return res.status(429).json({ message: 'Gemini is busy or its free quota is temporarily limited. Please try again later.' })
-      if (response.status === 401 || response.status === 403) {
+      const providerError = await response.json().catch(() => null)
+      const providerMessage = providerError?.error?.message
+      const invalidApiKey = typeof providerMessage === 'string'
+        && /\bapi[\s_-]*key\b/i.test(providerMessage)
+        && /(invalid|not valid|unauthori[sz]ed|expired)/i.test(providerMessage)
+      if (response.status === 401 || response.status === 403 || invalidApiKey) {
         console.error('Gemini API authentication failed. Check GEMINI_API_KEY in hosting settings.')
         return res.status(503).json({ message: 'AI generation is not configured correctly. Please contact the administrator.' })
       }
-      console.error(`Gemini API request failed with status ${response.status}.`)
-      return res.status(502).json({ message: 'Gemini could not generate questions right now. Please try again.' })
+      const unavailableModel = response.status === 404
+        || (typeof providerMessage === 'string' && /model|generatecontent|unsupported/i.test(providerMessage))
+      console.error(`Gemini API request failed with status ${response.status}${providerError?.error?.status ? ` (${providerError.error.status})` : ''}.`)
+      if (unavailableModel) {
+        return res.status(503).json({ message: 'The configured Gemini model is unavailable. Check GEMINI_MODEL in the hosting settings.' })
+      }
+      return res.status(502).json({
+        message: response.status === 400
+          ? 'Gemini rejected the request. Try a smaller question count or check the configured model.'
+          : 'Gemini could not generate questions right now. Please try again.',
+      })
     }
 
     const result = await response.json()
-    const text = result.candidates?.[0]?.content?.parts?.[0]?.text
+    const candidate = result.candidates?.[0]
+    const text = candidate?.content?.parts?.[0]?.text
+    if (candidate?.finishReason === 'MAX_TOKENS') {
+      return res.status(502).json({ message: 'Gemini reached its response limit. Request fewer questions at a time.' })
+    }
+    if (typeof text !== 'string') {
+      return res.status(502).json({ message: 'Gemini did not return question drafts. Try rewording the topic or reducing the question count.' })
+    }
     let generated
     try {
       generated = JSON.parse(text)
