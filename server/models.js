@@ -17,6 +17,7 @@ const userSchema = new Schema({
   department: { type: String, trim: true, default: '' },
   semester: { type: String, trim: true, default: '' },
   bio: { type: String, trim: true, default: '', maxlength: 500 },
+  theme: { type: String, enum: ['midnight', 'light', 'black'], default: 'midnight' },
   profilePhoto: { type: Buffer, default: null, select: false },
   profilePhotoMimeType: { type: String, enum: ['image/jpeg', 'image/png', 'image/webp', null], default: null, select: false },
   active: { type: Boolean, default: true },

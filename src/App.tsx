@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 import { api, authenticatedImageUrl, deleteProfilePhoto, downloadAuthenticatedFile, getError, uploadProfilePhoto } from './api'
-import type { Assignment, AssignmentSubmission, Attempt, BankQuestion, Question, Quiz, QuizBattle, Role, Subject, TeacherInvite, User, WeeklyLeaderboard } from './api'
+import type { AppTheme, Assignment, AssignmentSubmission, Attempt, BankQuestion, Question, Quiz, QuizBattle, Role, Subject, TeacherInvite, User, WeeklyLeaderboard } from './api'
 import './App.css'
 import './nova.css'
 import './luxury.css'
 
-type View = 'overview' | 'quizzes' | 'results' | 'people' | 'subjects' | 'question-bank' | 'assignments' | 'battles' | 'leaderboard'
+type View = 'overview' | 'quizzes' | 'results' | 'people' | 'subjects' | 'question-bank' | 'assignments' | 'battles' | 'leaderboard' | 'settings'
 type QuizSession = { attempt: Attempt; quiz: Quiz }
 type GeneratedQuestion = Omit<BankQuestion, '_id' | 'subjectId' | 'marks'>
 type InstallPromptEvent = Event & {
@@ -21,6 +21,12 @@ function App() {
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null)
   const [isInstalled, setIsInstalled] = useState(() => window.matchMedia('(display-mode: standalone)').matches
     || (navigator as Navigator & { standalone?: boolean }).standalone === true)
+  const activeTheme = user?.theme
+
+  useEffect(() => {
+    if (user) document.documentElement.dataset.appTheme = activeTheme || 'midnight'
+    else delete document.documentElement.dataset.appTheme
+  }, [user, activeTheme])
 
   useEffect(() => {
     const handleInstallAvailable = (event: Event) => {
@@ -319,11 +325,12 @@ function Workspace({ user, onUserUpdated, onSignOut, isInstalled, onInstallApp }
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [mobileNavOpen])
 
-  const navItems: { id: View; label: string; icon: string }[] = user.role === 'admin'
+  const roleNavItems: { id: View; label: string; icon: string }[] = user.role === 'admin'
     ? [{ id: 'overview', label: 'Overview', icon: '◫' }, { id: 'people', label: 'People', icon: '♙' }, { id: 'subjects', label: 'Subjects', icon: '▤' }, { id: 'quizzes', label: 'All quizzes', icon: '☷' }, { id: 'battles', label: 'Quiz battle', icon: '⚔' }, { id: 'results', label: 'Results & reports', icon: '▥' }]
     : user.role === 'teacher'
       ? [{ id: 'overview', label: 'Overview', icon: '◫' }, { id: 'quizzes', label: 'My quizzes', icon: '☷' }, { id: 'assignments', label: 'Assignments', icon: '✎' }, { id: 'battles', label: 'Quiz battle', icon: '⚔' }, { id: 'question-bank', label: 'Question bank', icon: '▤' }, { id: 'results', label: 'Class results', icon: '▥' }]
       : [{ id: 'overview', label: 'Overview', icon: '◫' }, { id: 'quizzes', label: 'Explore quizzes', icon: '☷' }, { id: 'assignments', label: 'Assignments', icon: '✎' }, { id: 'battles', label: 'Quiz battle', icon: '⚔' }, { id: 'leaderboard', label: 'Weekly ranking', icon: '♛' }, { id: 'results', label: 'My results', icon: '▥' }]
+  const navItems = roleNavItems.concat({ id: 'settings', label: 'Settings', icon: '⚙' })
 
   async function startQuiz(quizId: string) {
     setError('')
@@ -402,6 +409,7 @@ function Workspace({ user, onUserUpdated, onSignOut, isInstalled, onInstallApp }
               onNotice={setNotice}
               onError={setError}
               onSelectView={setView}
+              onUserUpdated={onUserUpdated}
             />
           )}
         </div>
@@ -554,6 +562,7 @@ function ProfileEditor({ user, subjects, photoUrl, onClose, onSaved, onPhotoUpda
 function PageContent(props: {
   view: View
   user: User
+  onUserUpdated: (user: User) => void
   quizzes: Quiz[]
   subjects: Subject[]
   users: User[]
@@ -565,6 +574,7 @@ function PageContent(props: {
   onSelectView: (view: View) => void
 }) {
   const { view, user } = props
+  if (view === 'settings') return <SettingsPage user={user} onUserUpdated={props.onUserUpdated} onNotice={props.onNotice} onError={props.onError} />
   if (view === 'people') return <PeoplePage {...props} />
   if (view === 'subjects') return <SubjectsPage {...props} />
   if (view === 'question-bank') return <QuestionBankPage {...props} />
@@ -574,6 +584,69 @@ function PageContent(props: {
   if (view === 'quizzes') return user.role === 'teacher' ? <TeacherQuizzes {...props} /> : user.role === 'admin' ? <AdminQuizzes {...props} /> : <QuizCatalog {...props} />
   if (view === 'results') return user.role === 'teacher' ? <TeacherResults {...props} /> : user.role === 'admin' ? <AdminResults {...props} /> : <StudentResults {...props} />
   return <Overview {...props} />
+}
+
+function SettingsPage({ user, onUserUpdated, onNotice, onError }: {
+  user: User
+  onUserUpdated: (user: User) => void
+  onNotice: (message: string) => void
+  onError: (message: string) => void
+}) {
+  const [savingTheme, setSavingTheme] = useState<AppTheme | null>(null)
+  const [previewTheme, setPreviewTheme] = useState<AppTheme>(user.theme || 'midnight')
+  const selectedTheme = user.theme || 'midnight'
+  const themes: { id: AppTheme; title: string; description: string }[] = [
+    { id: 'midnight', title: 'Midnight Luxury', description: 'The original espresso and champagne-gold Quizly look.' },
+    { id: 'light', title: 'Warm Ivory', description: 'A bright, soft canvas with warm surfaces and dark text.' },
+    { id: 'black', title: 'True Black', description: 'Deep black surfaces with comfortable contrast and gold accents.' },
+  ]
+
+  async function chooseTheme(theme: AppTheme) {
+    if (theme === selectedTheme || savingTheme) return
+    const previousTheme = selectedTheme
+    setSavingTheme(theme)
+    setPreviewTheme(theme)
+    try {
+      await api<{ theme: AppTheme }>('/profile/preferences', {
+        method: 'PATCH',
+        body: JSON.stringify({ theme }),
+      })
+      onUserUpdated({ ...user, theme })
+      onNotice(`${themes.find(option => option.id === theme)?.title} theme saved to your account.`)
+    } catch (error) {
+      setPreviewTheme(previousTheme)
+      onError(getError(error))
+    } finally {
+      setSavingTheme(null)
+    }
+  }
+
+  useEffect(() => {
+    document.documentElement.dataset.appTheme = previewTheme
+  }, [previewTheme])
+
+  return <>
+    <PageHeading eyebrow="PREFERENCES" title="Settings" description="Make Quizly feel comfortable for you. Your appearance choice is saved to your account." />
+    <section className="theme-settings-panel" aria-labelledby="appearance-heading">
+      <div className="theme-settings-heading">
+        <div><span className="eyebrow">PERSONALIZE YOUR WORKSPACE</span><h2 id="appearance-heading">Appearance</h2><p>Choose a theme. It updates immediately and follows your account across devices.</p></div>
+      </div>
+      <div className="theme-options">
+        {themes.map(theme => <button
+          key={theme.id}
+          type="button"
+          className={`theme-option${selectedTheme === theme.id ? ' selected' : ''}`}
+          aria-pressed={selectedTheme === theme.id}
+          disabled={savingTheme !== null}
+          onClick={() => void chooseTheme(theme.id)}
+        >
+          <span className={`theme-preview ${theme.id}`} aria-hidden="true"><i /><i /><i /><b /></span>
+          <span className="theme-option-copy"><strong>{theme.title}</strong><small>{theme.description}</small></span>
+          <span className="theme-option-status">{savingTheme === theme.id ? 'Saving…' : selectedTheme === theme.id ? 'Selected' : 'Select'}</span>
+        </button>)}
+      </div>
+    </section>
+  </>
 }
 
 function Overview(props: Parameters<typeof PageContent>[0]) {

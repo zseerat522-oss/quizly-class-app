@@ -1,4 +1,5 @@
 export type Role = 'admin' | 'teacher' | 'student'
+export type AppTheme = 'midnight' | 'light' | 'black'
 
 export interface User {
   _id: string
@@ -13,6 +14,7 @@ export interface User {
   department?: string
   semester?: string
   bio?: string
+  theme?: AppTheme
 }
 
 export interface TeacherInvite {

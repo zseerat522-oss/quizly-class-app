@@ -838,3 +838,443 @@ input::placeholder, textarea::placeholder { color: #897d70; opacity: 1; }
     transition-duration: .01ms !important;
   }
 }
+
+.theme-settings-panel {
+  padding: 23px;
+  color: var(--lux-text);
+  background: var(--lux-card);
+  border: 1px solid var(--lux-line);
+  border-radius: 14px;
+  box-shadow: 0 7px 22px #08060424;
+}
+.theme-settings-heading h2 { margin: 8px 0 5px; color: var(--lux-text); font: 800 20px Manrope, sans-serif; }
+.theme-settings-heading p { margin: 0; color: var(--lux-muted); font-size: 11px; line-height: 1.6; }
+.theme-options { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 13px; margin-top: 21px; }
+.theme-option {
+  display: grid;
+  gap: 13px;
+  min-width: 0;
+  padding: 12px;
+  color: var(--lux-text);
+  text-align: left;
+  background: #191512;
+  border: 1px solid var(--lux-line-strong);
+  border-radius: 11px;
+  cursor: pointer;
+  transition: border-color .16s ease, transform .16s ease, background .16s ease;
+}
+.theme-option:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--lux-gold); }
+.theme-option.selected { background: #c9a87512; border-color: var(--lux-gold); box-shadow: 0 0 0 2px #c9a87514; }
+.theme-option:disabled { cursor: wait; }
+.theme-preview { display: grid; grid-template-columns: 29px 1fr; grid-template-rows: 15px 34px; gap: 5px; height: 60px; padding: 6px; overflow: hidden; border: 1px solid #ffffff20; border-radius: 7px; }
+.theme-preview i, .theme-preview b { display: block; border-radius: 3px; }
+.theme-preview i:first-child { grid-row: 1/3; }
+.theme-preview i:nth-child(2) { grid-column: 2; }
+.theme-preview i:nth-child(3) { grid-column: 2; width: 65%; }
+.theme-preview b { position: absolute; display: none; }
+.theme-preview.midnight { background: #11100f; }
+.theme-preview.midnight i:first-child { background: #191512; }
+.theme-preview.midnight i:nth-child(2), .theme-preview.midnight i:nth-child(3) { background: #241d19; }
+.theme-preview.midnight i:nth-child(3) { border-left: 10px solid #c9a875; }
+.theme-preview.light { background: #f7f3ed; border-color: #dfd6c9; }
+.theme-preview.light i:first-child { background: #e8dfd3; }
+.theme-preview.light i:nth-child(2), .theme-preview.light i:nth-child(3) { background: #fff; }
+.theme-preview.light i:nth-child(3) { border-left: 10px solid #9b723a; }
+.theme-preview.black { background: #000; }
+.theme-preview.black i:first-child { background: #080808; }
+.theme-preview.black i:nth-child(2), .theme-preview.black i:nth-child(3) { background: #111; }
+.theme-preview.black i:nth-child(3) { border-left: 10px solid #c9a875; }
+.theme-option-copy { display: grid; gap: 5px; }
+.theme-option-copy strong { font-size: 12px; }
+.theme-option-copy small { color: var(--lux-muted); font-size: 10px; line-height: 1.5; }
+.theme-option-status { color: var(--lux-gold); font-size: 10px; font-weight: 700; }
+
+html[data-app-theme="light"] {
+  color-scheme: light;
+  --lux-bg: #f6f2ec;
+  --lux-sidebar: #fffdf9;
+  --lux-card: #ffffff;
+  --lux-brown: #eee5d9;
+  --lux-chocolate: #e5d7c3;
+  --lux-gold: #96703b;
+  --lux-beige: #433322;
+  --lux-text: #30271f;
+  --lux-muted: #766b5f;
+  --lux-line: #51382920;
+  --lux-line-strong: #51382938;
+  --lux-success: #317a55;
+  --lux-warning: #9a641e;
+  --lux-error: #a74444;
+}
+html[data-app-theme="black"] {
+  color-scheme: dark;
+  --lux-bg: #000000;
+  --lux-sidebar: #080808;
+  --lux-card: #111111;
+  --lux-brown: #181818;
+  --lux-chocolate: #29241c;
+  --lux-gold: #c9a875;
+  --lux-beige: #e8dccb;
+  --lux-text: #f5f0e8;
+  --lux-muted: #aaa39a;
+  --lux-line: #e8dccb18;
+  --lux-line-strong: #e8dccb30;
+  --lux-success: #66b58a;
+  --lux-warning: #d9a45b;
+  --lux-error: #d87575;
+}
+
+html[data-app-theme="light"] body,
+html[data-app-theme="black"] body { color: var(--lux-text); background: var(--lux-bg); }
+html[data-app-theme="light"] .app-shell,
+html[data-app-theme="light"] .main-area,
+html[data-app-theme="light"] .auth-layout,
+html[data-app-theme="light"] .auth-panel,
+html[data-app-theme="light"] .quiz-runner,
+html[data-app-theme="light"] .submit-screen,
+html[data-app-theme="black"] .app-shell,
+html[data-app-theme="black"] .main-area,
+html[data-app-theme="black"] .auth-layout,
+html[data-app-theme="black"] .auth-panel,
+html[data-app-theme="black"] .quiz-runner,
+html[data-app-theme="black"] .submit-screen {
+  color: var(--lux-text);
+  background: var(--lux-bg);
+}
+html[data-app-theme="light"] .sidebar,
+html[data-app-theme="light"] .topbar,
+html[data-app-theme="light"] .runner-topbar,
+html[data-app-theme="light"] .auth-visual,
+html[data-app-theme="black"] .sidebar,
+html[data-app-theme="black"] .topbar,
+html[data-app-theme="black"] .runner-topbar,
+html[data-app-theme="black"] .auth-visual {
+  color: var(--lux-text);
+  background: var(--lux-sidebar);
+  border-color: var(--lux-line);
+}
+html[data-app-theme="light"] .stat-card,
+html[data-app-theme="light"] .quiz-card,
+html[data-app-theme="light"] .table-card,
+html[data-app-theme="light"] .subject-list-panel,
+html[data-app-theme="light"] .subject-form,
+html[data-app-theme="light"] .inline-form,
+html[data-app-theme="light"] .form-section,
+html[data-app-theme="light"] .builder-footer,
+html[data-app-theme="light"] .teacher-invite-panel,
+html[data-app-theme="light"] .assignment-card,
+html[data-app-theme="light"] .bank-list-panel,
+html[data-app-theme="light"] .assignment-list-panel,
+html[data-app-theme="light"] .battle-create-form,
+html[data-app-theme="light"] .battle-list-panel,
+html[data-app-theme="light"] .battle-arena,
+html[data-app-theme="light"] .question-sidebar,
+html[data-app-theme="light"] .question-stage,
+html[data-app-theme="light"] .theme-settings-panel,
+html[data-app-theme="black"] .stat-card,
+html[data-app-theme="black"] .quiz-card,
+html[data-app-theme="black"] .table-card,
+html[data-app-theme="black"] .subject-list-panel,
+html[data-app-theme="black"] .subject-form,
+html[data-app-theme="black"] .inline-form,
+html[data-app-theme="black"] .form-section,
+html[data-app-theme="black"] .builder-footer,
+html[data-app-theme="black"] .teacher-invite-panel,
+html[data-app-theme="black"] .assignment-card,
+html[data-app-theme="black"] .bank-list-panel,
+html[data-app-theme="black"] .assignment-list-panel,
+html[data-app-theme="black"] .battle-create-form,
+html[data-app-theme="black"] .battle-list-panel,
+html[data-app-theme="black"] .battle-arena,
+html[data-app-theme="black"] .question-sidebar,
+html[data-app-theme="black"] .question-stage,
+html[data-app-theme="black"] .theme-settings-panel {
+  color: var(--lux-text);
+  background: var(--lux-card);
+  border-color: var(--lux-line);
+}
+html[data-app-theme="light"] .welcome-banner,
+html[data-app-theme="light"] .art-card,
+html[data-app-theme="light"] .question-builder,
+html[data-app-theme="light"] .assignment-submission,
+html[data-app-theme="light"] .assignment-submission-status,
+html[data-app-theme="light"] .battle-question-card,
+html[data-app-theme="light"] .battle-score-side,
+html[data-app-theme="light"] .battle-list-item,
+html[data-app-theme="light"] .theme-option,
+html[data-app-theme="black"] .welcome-banner,
+html[data-app-theme="black"] .art-card,
+html[data-app-theme="black"] .question-builder,
+html[data-app-theme="black"] .assignment-submission,
+html[data-app-theme="black"] .assignment-submission-status,
+html[data-app-theme="black"] .battle-question-card,
+html[data-app-theme="black"] .battle-score-side,
+html[data-app-theme="black"] .battle-list-item,
+html[data-app-theme="black"] .theme-option {
+  color: var(--lux-text);
+  background: var(--lux-brown);
+  border-color: var(--lux-line-strong);
+}
+html[data-app-theme="light"] .theme-option.selected { background: #96703b12; border-color: var(--lux-gold); }
+html[data-app-theme="black"] .theme-option.selected { background: #c9a87512; border-color: var(--lux-gold); }
+html[data-app-theme="light"] .art-card,
+html[data-app-theme="black"] .art-card { background: var(--lux-card); }
+html[data-app-theme="light"] .welcome-banner h1,
+html[data-app-theme="light"] .welcome-banner p,
+html[data-app-theme="light"] .section-heading h2,
+html[data-app-theme="light"] .page-heading h1,
+html[data-app-theme="light"] .quiz-card h3,
+html[data-app-theme="light"] .table-heading h3,
+html[data-app-theme="light"] .form-section-title h3,
+html[data-app-theme="light"] .art-card strong,
+html[data-app-theme="light"] .battle-arena-heading h2,
+html[data-app-theme="light"] .battle-question-card h3,
+html[data-app-theme="light"] .assignment-card-head h3,
+html[data-app-theme="light"] .assignment-card-head h4,
+html[data-app-theme="light"] .bank-question h4,
+html[data-app-theme="light"] .question-content h1,
+html[data-app-theme="light"] .runner-title strong,
+html[data-app-theme="light"] .question-nav-title strong,
+html[data-app-theme="light"] .auth-copy h1,
+html[data-app-theme="light"] .auth-form-wrap h2,
+html[data-app-theme="light"] .theme-settings-heading h2,
+html[data-app-theme="light"] .theme-option-copy strong,
+html[data-app-theme="black"] .welcome-banner h1,
+html[data-app-theme="black"] .welcome-banner p,
+html[data-app-theme="black"] .section-heading h2,
+html[data-app-theme="black"] .page-heading h1,
+html[data-app-theme="black"] .quiz-card h3,
+html[data-app-theme="black"] .table-heading h3,
+html[data-app-theme="black"] .form-section-title h3,
+html[data-app-theme="black"] .art-card strong,
+html[data-app-theme="black"] .battle-arena-heading h2,
+html[data-app-theme="black"] .battle-question-card h3,
+html[data-app-theme="black"] .assignment-card-head h3,
+html[data-app-theme="black"] .assignment-card-head h4,
+html[data-app-theme="black"] .bank-question h4,
+html[data-app-theme="black"] .question-content h1,
+html[data-app-theme="black"] .runner-title strong,
+html[data-app-theme="black"] .question-nav-title strong,
+html[data-app-theme="black"] .auth-copy h1,
+html[data-app-theme="black"] .auth-form-wrap h2,
+html[data-app-theme="black"] .theme-settings-heading h2,
+html[data-app-theme="black"] .theme-option-copy strong { color: var(--lux-text); }
+html[data-app-theme="light"] .workspace-label,
+html[data-app-theme="light"] .breadcrumb,
+html[data-app-theme="light"] .today,
+html[data-app-theme="light"] .welcome-banner p,
+html[data-app-theme="light"] .section-heading p,
+html[data-app-theme="light"] .page-heading p,
+html[data-app-theme="light"] .stat-card>span,
+html[data-app-theme="light"] .stat-card>small,
+html[data-app-theme="light"] .quiz-description,
+html[data-app-theme="light"] .quiz-meta,
+html[data-app-theme="light"] .quiz-subject,
+html[data-app-theme="light"] .table-heading p,
+html[data-app-theme="light"] .table-user small,
+html[data-app-theme="light"] .inline-form-title p,
+html[data-app-theme="light"] .form-section-title p,
+html[data-app-theme="light"] .empty-state p,
+html[data-app-theme="light"] .auth-copy>p,
+html[data-app-theme="light"] .auth-proof,
+html[data-app-theme="light"] .visual-foot,
+html[data-app-theme="light"] .question-content p,
+html[data-app-theme="light"] .assignment-card>p,
+html[data-app-theme="light"] .assignment-card>small,
+html[data-app-theme="light"] .battle-arena-heading p,
+html[data-app-theme="light"] .battle-question-head>strong,
+html[data-app-theme="light"] .battle-question-head>small,
+html[data-app-theme="light"] .theme-option-copy small,
+html[data-app-theme="black"] .workspace-label,
+html[data-app-theme="black"] .breadcrumb,
+html[data-app-theme="black"] .today,
+html[data-app-theme="black"] .welcome-banner p,
+html[data-app-theme="black"] .section-heading p,
+html[data-app-theme="black"] .page-heading p,
+html[data-app-theme="black"] .stat-card>span,
+html[data-app-theme="black"] .stat-card>small,
+html[data-app-theme="black"] .quiz-description,
+html[data-app-theme="black"] .quiz-meta,
+html[data-app-theme="black"] .quiz-subject,
+html[data-app-theme="black"] .table-heading p,
+html[data-app-theme="black"] .table-user small,
+html[data-app-theme="black"] .inline-form-title p,
+html[data-app-theme="black"] .form-section-title p,
+html[data-app-theme="black"] .empty-state p,
+html[data-app-theme="black"] .auth-copy>p,
+html[data-app-theme="black"] .auth-proof,
+html[data-app-theme="black"] .visual-foot,
+html[data-app-theme="black"] .question-content p,
+html[data-app-theme="black"] .assignment-card>p,
+html[data-app-theme="black"] .assignment-card>small,
+html[data-app-theme="black"] .battle-arena-heading p,
+html[data-app-theme="black"] .battle-question-head>strong,
+html[data-app-theme="black"] .battle-question-head>small,
+html[data-app-theme="black"] .theme-option-copy small { color: var(--lux-muted); }
+html[data-app-theme="light"] .topbar,
+html[data-app-theme="light"] .sidebar,
+html[data-app-theme="light"] .runner-topbar,
+html[data-app-theme="light"] .table-heading,
+html[data-app-theme="light"] .table-heading,
+html[data-app-theme="light"] .question-controls,
+html[data-app-theme="light"] .question-stage-top,
+html[data-app-theme="light"] .runner-legend,
+html[data-app-theme="light"] .account-row,
+html[data-app-theme="light"] .subject-row,
+html[data-app-theme="light"] .bank-question,
+html[data-app-theme="light"] .bank-filters,
+html[data-app-theme="light"] .teacher-invite-list,
+html[data-app-theme="light"] .teacher-invite-row,
+html[data-app-theme="light"] .assignment-card-actions,
+html[data-app-theme="light"] .assignment-feedback,
+html[data-app-theme="light"] .assignment-upload-form,
+html[data-app-theme="light"] .battle-arena-heading,
+html[data-app-theme="light"] .battle-waiting,
+html[data-app-theme="light"] .question-nav-grid button,
+html[data-app-theme="black"] .topbar,
+html[data-app-theme="black"] .sidebar,
+html[data-app-theme="black"] .runner-topbar,
+html[data-app-theme="black"] .table-heading,
+html[data-app-theme="black"] .question-controls,
+html[data-app-theme="black"] .question-stage-top,
+html[data-app-theme="black"] .runner-legend,
+html[data-app-theme="black"] .account-row,
+html[data-app-theme="black"] .subject-row,
+html[data-app-theme="black"] .bank-question,
+html[data-app-theme="black"] .bank-filters,
+html[data-app-theme="black"] .teacher-invite-list,
+html[data-app-theme="black"] .teacher-invite-row,
+html[data-app-theme="black"] .assignment-card-actions,
+html[data-app-theme="black"] .assignment-feedback,
+html[data-app-theme="black"] .assignment-upload-form,
+html[data-app-theme="black"] .battle-arena-heading,
+html[data-app-theme="black"] .battle-waiting,
+html[data-app-theme="black"] .question-nav-grid button { border-color: var(--lux-line); }
+html[data-app-theme="light"] th,
+html[data-app-theme="light"] .question-builder,
+html[data-app-theme="light"] .option-edit,
+html[data-app-theme="light"] .bank-answer,
+html[data-app-theme="light"] .battle-answer-options button,
+html[data-app-theme="light"] .battle-list-item,
+html[data-app-theme="light"] .assignment-submission,
+html[data-app-theme="light"] .assignment-submission-status,
+html[data-app-theme="light"] .profile-dialog,
+html[data-app-theme="light"] .profile-photo-section,
+html[data-app-theme="light"] .result-celebration,
+html[data-app-theme="light"] .result-celebration-stats,
+html[data-app-theme="light"] .theme-option,
+html[data-app-theme="black"] th,
+html[data-app-theme="black"] .question-builder,
+html[data-app-theme="black"] .option-edit,
+html[data-app-theme="black"] .bank-answer,
+html[data-app-theme="black"] .battle-answer-options button,
+html[data-app-theme="black"] .battle-list-item,
+html[data-app-theme="black"] .assignment-submission,
+html[data-app-theme="black"] .assignment-submission-status,
+html[data-app-theme="black"] .profile-dialog,
+html[data-app-theme="black"] .profile-photo-section,
+html[data-app-theme="black"] .result-celebration,
+html[data-app-theme="black"] .result-celebration-stats,
+html[data-app-theme="black"] .theme-option { color: var(--lux-text); background: var(--lux-card); border-color: var(--lux-line-strong); }
+html[data-app-theme="light"] input,
+html[data-app-theme="light"] select,
+html[data-app-theme="light"] textarea,
+html[data-app-theme="light"] .battle-answer-options button,
+html[data-app-theme="light"] .question-builder,
+html[data-app-theme="black"] input,
+html[data-app-theme="black"] select,
+html[data-app-theme="black"] textarea,
+html[data-app-theme="black"] .battle-answer-options button,
+html[data-app-theme="black"] .question-builder {
+  color: var(--lux-text);
+  background-color: var(--lux-bg);
+  border-color: var(--lux-line-strong);
+}
+html[data-app-theme="light"] input::placeholder,
+html[data-app-theme="light"] textarea::placeholder,
+html[data-app-theme="black"] input::placeholder,
+html[data-app-theme="black"] textarea::placeholder { color: var(--lux-muted); }
+html[data-app-theme="light"] .button-ghost,
+html[data-app-theme="black"] .button-ghost { color: var(--lux-text); background: transparent; border-color: var(--lux-line-strong); }
+html[data-app-theme="light"] .nav-item,
+html[data-app-theme="black"] .nav-item { color: var(--lux-muted); }
+html[data-app-theme="light"] .nav-item.active { color: var(--lux-text); background: #96703b14; border-color: #96703b30; }
+html[data-app-theme="black"] .nav-item.active { color: var(--lux-text); background: #c9a87516; border-color: #c9a87527; }
+html[data-app-theme="light"] .button-primary { color: #fff; background: #805d2e; border-color: #805d2e; }
+html[data-app-theme="light"] .button-primary:hover { color: #fff; background: #684821; border-color: #684821; }
+html[data-app-theme="light"] .subject-pill,
+html[data-app-theme="light"] .form-section-title>span,
+html[data-app-theme="light"] .subject-icon { color: #63451d; background: #eee3d2; }
+html[data-app-theme="light"] .answer-option { color: var(--lux-text); background: #f8f5f0; border-color: var(--lux-line-strong); }
+html[data-app-theme="light"] .answer-option.selected { background: #96703b12; border-color: var(--lux-gold); }
+html[data-app-theme="light"] .answer-letter { color: #63451d; background: #eee3d2; }
+html[data-app-theme="light"] .question-nav-grid button { color: var(--lux-text); background: #f8f5f0; border-color: var(--lux-line-strong); }
+html[data-app-theme="light"] .question-nav-grid button.current { color: #fff; background: #805d2e; border-color: #805d2e; }
+html[data-app-theme="light"] .empty-state { color: var(--lux-text); background: #fff; border-color: #96703b70; }
+html[data-app-theme="light"] .quiz-ai-generator,
+html[data-app-theme="light"] .ai-generator-panel,
+html[data-app-theme="light"] .quiz-ai-choice,
+html[data-app-theme="light"] .ai-draft-list { color: var(--lux-text); background: var(--lux-card); border-color: var(--lux-line); }
+html[data-app-theme="light"] .quiz-ai-generator>div:first-child strong,
+html[data-app-theme="light"] .quiz-ai-results-heading>strong,
+html[data-app-theme="light"] .quiz-ai-choice>span>strong,
+html[data-app-theme="light"] .bank-options>span,
+html[data-app-theme="light"] .assignment-submission-head strong { color: var(--lux-text); }
+html[data-app-theme="light"] .quiz-ai-generator>div:first-child p,
+html[data-app-theme="light"] .quiz-ai-options>span,
+html[data-app-theme="light"] .bank-options>span small { color: var(--lux-muted); }
+html[data-app-theme="light"] .bank-answer { color: var(--lux-muted); background: #f8f5f0; }
+html[data-app-theme="light"] .bank-answer.correct { color: #286744; background: #e8f4eb; border-color: #317a5550; }
+html[data-app-theme="light"] .assignment-feedback { background: #f6f2ec; border-color: var(--lux-line); }
+html[data-app-theme="light"] .battle-score-side.winner,
+html[data-app-theme="light"] .battle-result { color: #285d3b; background: #e8f4eb; border-color: #317a5550; }
+html[data-app-theme="light"] .battle-result strong { color: #285d3b; }
+html[data-app-theme="light"] .battle-result small { color: var(--lux-muted); }
+html[data-app-theme="light"] .success-toast,
+html[data-app-theme="light"] .auth-message { color: #286744; background: #e8f4eb; border-color: #317a5550; }
+html[data-app-theme="light"] .error-toast,
+html[data-app-theme="light"] .alert,
+html[data-app-theme="light"] .profile-error-message { color: #8d3434; background: #f9eaea; border-color: #a7444450; }
+html[data-app-theme="light"] .result-score-circle>div { background: #fff; }
+html[data-app-theme="light"] .teacher-invite-reveal { background: #e8f4eb; border-color: #317a5550; }
+html[data-app-theme="light"] .teacher-invite-reveal strong { color: #285d3b; }
+html[data-app-theme="light"] .profile-overlay,
+html[data-app-theme="black"] .profile-overlay { background: #000000a6; }
+html[data-app-theme="light"] .result-celebration-backdrop,
+html[data-app-theme="black"] .result-celebration-backdrop { background: #000000b8; }
+html[data-app-theme="light"] .result-celebration h2,
+html[data-app-theme="light"] .result-celebration-message,
+html[data-app-theme="light"] .result-celebration-quiz,
+html[data-app-theme="light"] .result-score-circle strong,
+html[data-app-theme="light"] .result-celebration-stats strong,
+html[data-app-theme="black"] .result-celebration h2,
+html[data-app-theme="black"] .result-celebration-message,
+html[data-app-theme="black"] .result-celebration-quiz,
+html[data-app-theme="black"] .result-score-circle strong,
+html[data-app-theme="black"] .result-celebration-stats strong { color: var(--lux-text); }
+html[data-app-theme="black"] .answer-option,
+html[data-app-theme="black"] .question-nav-grid button,
+html[data-app-theme="black"] .option-edit,
+html[data-app-theme="black"] .bank-answer,
+html[data-app-theme="black"] .assignment-feedback,
+html[data-app-theme="black"] .quiz-ai-generator,
+html[data-app-theme="black"] .ai-generator-panel,
+html[data-app-theme="black"] .quiz-ai-choice,
+html[data-app-theme="black"] .ai-draft-list,
+html[data-app-theme="black"] .empty-state,
+html[data-app-theme="black"] .result-score-circle>div {
+  color: var(--lux-text);
+  background: #080808;
+  border-color: var(--lux-line-strong);
+}
+html[data-app-theme="black"] .answer-option.selected { background: #c9a87516; border-color: var(--lux-gold); }
+html[data-app-theme="black"] .question-nav-grid button.current { color: #11100f; background: var(--lux-gold); border-color: var(--lux-gold); }
+html[data-app-theme="black"] .subject-pill,
+html[data-app-theme="black"] .form-section-title>span,
+html[data-app-theme="black"] .subject-icon { color: #eddbbc; background: #29241c; }
+html[data-app-theme="black"] .battle-score-side.winner { background: #112017; }
+
+@media (max-width: 760px) {
+  .theme-options { grid-template-columns: 1fr; }
+  .theme-settings-panel { padding: 17px; }
+}

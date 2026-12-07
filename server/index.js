@@ -178,6 +178,20 @@ app.get('/api/auth/me', authenticate, async (req, res, next) => {
   }
 })
 
+app.patch('/api/profile/preferences', authenticate, async (req, res, next) => {
+  try {
+    const theme = req.body?.theme
+    if (!['midnight', 'light', 'black'].includes(theme)) {
+      return res.status(400).json({ message: 'Choose a valid app theme.' })
+    }
+    req.user.theme = theme
+    await req.user.save()
+    res.json({ theme: req.user.theme })
+  } catch (error) {
+    next(error)
+  }
+})
+
 app.get('/api/profile/photo', authenticate, allow('teacher', 'student'), async (req, res, next) => {
   try {
     const user = await User.findById(req.user._id).select('+profilePhoto +profilePhotoMimeType')
