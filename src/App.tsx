@@ -4,6 +4,7 @@ import { api, authenticatedImageUrl, deleteProfilePhoto, downloadAuthenticatedFi
 import type { Assignment, AssignmentSubmission, Attempt, BankQuestion, Question, Quiz, QuizBattle, Role, Subject, TeacherInvite, User, WeeklyLeaderboard } from './api'
 import './App.css'
 import './nova.css'
+import './luxury.css'
 
 type View = 'overview' | 'quizzes' | 'results' | 'people' | 'subjects' | 'question-bank' | 'assignments' | 'battles' | 'leaderboard'
 type QuizSession = { attempt: Attempt; quiz: Quiz }
@@ -249,12 +250,15 @@ function Workspace({ user, onUserUpdated, onSignOut, isInstalled, onInstallApp }
   const [users, setUsers] = useState<User[]>([])
   const [attempts, setAttempts] = useState<Attempt[]>([])
   const [session, setSession] = useState<QuizSession | null>(null)
+  const [completedResult, setCompletedResult] = useState<QuizSession | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [profileOpen, setProfileOpen] = useState(false)
   const [profilePhotoUrl, setProfilePhotoUrl] = useState<string | null>(null)
   const [photoReload, setPhotoReload] = useState(0)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const closeCompletedResult = useCallback(() => setCompletedResult(null), [])
 
   const refresh = useCallback(async () => {
     setError('')
@@ -306,6 +310,14 @@ function Workspace({ user, onUserUpdated, onSignOut, isInstalled, onInstallApp }
     const timeout = window.setTimeout(() => setNotice(''), 3800)
     return () => window.clearTimeout(timeout)
   }, [notice])
+  useEffect(() => {
+    if (!mobileNavOpen) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileNavOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [mobileNavOpen])
 
   const navItems: { id: View; label: string; icon: string }[] = user.role === 'admin'
     ? [{ id: 'overview', label: 'Overview', icon: '◫' }, { id: 'people', label: 'People', icon: '♙' }, { id: 'subjects', label: 'Subjects', icon: '▤' }, { id: 'quizzes', label: 'All quizzes', icon: '☷' }, { id: 'battles', label: 'Quiz battle', icon: '⚔' }, { id: 'results', label: 'Results & reports', icon: '▥' }]
@@ -327,11 +339,13 @@ function Workspace({ user, onUserUpdated, onSignOut, isInstalled, onInstallApp }
   async function finishQuiz() {
     if (!session) return
     try {
-      await api(`/attempts/${session.attempt._id}/submit`, { method: 'POST' })
+      const { attempt } = await api<{ attempt: Attempt }>(`/attempts/${session.attempt._id}/submit`, { method: 'POST' })
+      setCompletedResult({ attempt, quiz: session.quiz })
       setSession(null)
       setNotice('Quiz submitted. Your result is ready.')
       setView('results')
       await refresh()
+      return attempt
     } catch (cause) {
       setError(getError(cause))
       throw cause
@@ -355,20 +369,21 @@ function Workspace({ user, onUserUpdated, onSignOut, isInstalled, onInstallApp }
   return (
     <>
     <div className="app-shell">
-      <aside className="sidebar">
+      {mobileNavOpen && <button className="mobile-nav-backdrop" aria-label="Close navigation menu" onClick={() => setMobileNavOpen(false)} />}
+      <aside className={`sidebar${mobileNavOpen ? ' mobile-open' : ''}`} id="workspace-navigation">
         <a className="brand" href="#" onClick={event => event.preventDefault()}><span className="brand-mark">Q</span> quizly</a>
         <div className="workspace-label">WORKSPACE</div>
         <nav className="side-nav">
-          {navItems.map(item => <button key={item.id} className={view === item.id ? 'nav-item active' : 'nav-item'} onClick={() => setView(item.id)}><span className="nav-icon">{item.icon}</span>{item.label}{item.id === 'quizzes' && user.role === 'student' && <span className="nav-count">{quizzes.length}</span>}</button>)}
+          {navItems.map(item => <button key={item.id} className={view === item.id ? 'nav-item active' : 'nav-item'} onClick={() => { setView(item.id); setMobileNavOpen(false) }}><span className="nav-icon">{item.icon}</span>{item.label}{item.id === 'quizzes' && user.role === 'student' && <span className="nav-count">{quizzes.length}</span>}</button>)}
         </nav>
         <div className="sidebar-bottom">
           <div className="help-card"><span className="help-spark">✳</span><strong>Need a hand?</strong><span>Take a look at our getting started guide.</span><button onClick={() => setNotice('Ask your institution administrator if you need account or access help.')}>Get help <span>↗</span></button></div>
-          <div className="account-row">{user.role === 'admin' ? <><ProfileAvatar name={user.name} photoUrl={null} /><span className="account-info"><strong>{user.name}</strong><span>{capitalize(user.role)}</span></span></> : <button className="account-profile" onClick={() => setProfileOpen(true)} title="Edit your profile"><ProfileAvatar name={user.name} photoUrl={profilePhotoUrl} /><span className="account-info"><strong>{user.name}</strong><span>{capitalize(user.role)}</span></span></button>}<button className="icon-button logout" title="Sign out" onClick={onSignOut}>↪</button></div>
+          <div className="account-row">{user.role === 'admin' ? <><ProfileAvatar name={user.name} photoUrl={null} /><span className="account-info"><strong>{user.name}</strong><span>{capitalize(user.role)}</span></span></> : <button className="account-profile" onClick={() => { setMobileNavOpen(false); setProfileOpen(true) }} title="Edit your profile"><ProfileAvatar name={user.name} photoUrl={profilePhotoUrl} /><span className="account-info"><strong>{user.name}</strong><span>{capitalize(user.role)}</span></span></button>}<button className="icon-button logout" title="Sign out" onClick={onSignOut}>↪</button></div>
         </div>
       </aside>
       <main className="main-area">
         <header className="topbar">
-          <div className="breadcrumb">Workspace <span>/</span> <strong>{navItems.find(item => item.id === view)?.label}</strong></div>
+          <div className="topbar-leading"><button className="mobile-nav-toggle" aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={mobileNavOpen} aria-controls="workspace-navigation" onClick={() => setMobileNavOpen(value => !value)}>☰</button><div className="breadcrumb">Workspace <span>/</span> <strong>{navItems.find(item => item.id === view)?.label}</strong></div></div>
           <div className="topbar-actions">{!isInstalled && <button className="button button-ghost install-button" onClick={() => void requestInstall()}>↓ Install</button>}<span className="today">{new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date())}</span>{user.role === 'admin' ? <ProfileAvatar name={user.name} photoUrl={null} small /> : <button className="avatar-button" onClick={() => setProfileOpen(true)} title="Edit your profile"><ProfileAvatar name={user.name} photoUrl={profilePhotoUrl} small /></button>}</div>
         </header>
         <div className="content-wrap">
@@ -405,6 +420,7 @@ function Workspace({ user, onUserUpdated, onSignOut, isInstalled, onInstallApp }
       onPhotoUpdated={() => setPhotoReload(value => value + 1)}
       onError={setError}
     />}
+    {completedResult && <QuizResultCelebration result={completedResult} onClose={closeCompletedResult} />}
     </>
   )
 }
@@ -885,10 +901,10 @@ function TeacherQuizDetail({ quiz, onBack, onEdit, onError }: { quiz: Quiz; onBa
     {analytics && <div className="result-summary"><div><span>Submissions</span><strong>{analytics.submissions}</strong></div><div><span>Class average</span><strong>{analytics.averageMarks} / {analytics.questions.reduce((sum, _, index) => sum + (quiz.questions[index]?.marks || 0), 0)} <small>({analytics.averagePercentage}%)</small></strong></div><div><span>Pass rate</span><strong>{analytics.passRate}%</strong></div></div>}
     {analytics?.questions.length ? <section className="table-card analytics-card"><div className="table-heading"><div><h3>Question performance</h3><p>Correct response rate among students who answered.</p></div></div><div className="question-analytics">{analytics.questions.map((item, index) => <div className="analytics-row" key={item.questionId}><div className="analytics-question"><span>Q{index + 1}</span><strong>{item.prompt}</strong><small>{capitalize(item.difficulty)} · {item.answered} responses</small></div><div className="analytics-bar"><i style={{ width: `${item.correctRate}%` }} /></div><strong className="analytics-percent">{item.correctRate}%</strong></div>)}</div></section> : null}
     <section className="table-card"><div className="table-heading"><div><h3>Student results</h3><p>{attempts.filter(attempt => attempt.submittedAt).length} submissions</p></div><button className="button button-ghost button-small" onClick={() => downloadCsv(quiz.title, attempts)}>↓ Export CSV</button></div>
-      {loading ? <div className="empty-inline"><span className="spinner" /> Loading results…</div> : attempts.length ? <div className="table-scroll"><table><thead><tr><th>Student</th><th>Email</th><th>Submitted</th><th>Score</th><th>Result</th></tr></thead><tbody>{attempts.map(attempt => {
+      {loading ? <div className="empty-inline"><span className="spinner" /> Loading results…</div> : attempts.length ? <div className="table-scroll"><table><thead><tr><th>Student</th><th>Email</th><th>Submitted</th><th>Time taken</th><th>Score</th><th>Result</th></tr></thead><tbody>{attempts.map(attempt => {
         const total = quiz.questions.reduce((sum, question) => sum + question.marks, 0)
         const score = attempt.obtainedMarks ?? 0
-        return <tr key={attempt._id}><td><div className="table-user"><div className="user-avatar tiny">{initials(attempt.studentId?.name || 'S')}</div>{attempt.studentId?.name || 'Student'}</div></td><td>{attempt.studentId?.email || '—'}</td><td>{attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleString() : 'In progress'}</td><td>{attempt.submittedAt ? `${score} / ${total}` : '—'}</td><td><span className={attempt.submittedAt && score >= quiz.passingMarks ? 'result-badge passed' : 'result-badge pending'}>{attempt.submittedAt ? score >= quiz.passingMarks ? 'Passed' : 'Needs review' : 'In progress'}</span></td></tr>
+      return <tr key={attempt._id}><td><div className="table-user"><div className="user-avatar tiny">{initials(attempt.studentId?.name || 'S')}</div>{attempt.studentId?.name || 'Student'}</div></td><td>{attempt.studentId?.email || '—'}</td><td>{attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleString() : 'In progress'}</td><td>{formatAttemptDuration(attempt)}</td><td>{attempt.submittedAt ? `${score} / ${total}` : '—'}</td><td><span className={attempt.submittedAt && score >= quiz.passingMarks ? 'result-badge passed' : 'result-badge pending'}>{attempt.submittedAt ? score >= quiz.passingMarks ? 'Passed' : 'Needs review' : 'In progress'}</span></td></tr>
       })}</tbody></table></div> : <EmptyState title="No submissions yet" text="Student attempts and scores will appear here." />}
     </section>
   </>
@@ -919,10 +935,10 @@ function AdminResults({ quizzes, onError }: Parameters<typeof PageContent>[0]) {
   return <>
     <PageHeading eyebrow="REPORTING" title="Results & reports" description="Review quiz submissions across teachers and classes." />
     <div className="report-filter"><label>Select a quiz<select value={quizId} onChange={event => setQuizId(event.target.value)}><option value="">Choose an assessment…</option>{quizzes.map(item => <option key={item._id} value={item._id}>{item.title} · {item.subjectId?.name}</option>)}</select></label>{quiz && <button className="button button-ghost button-small" onClick={() => downloadCsv(quiz.title, attempts)}>↓ Export CSV</button>}</div>
-    {quiz && <div className="table-card"><div className="table-heading"><div><h3>{quiz.title}</h3><p>{attempts.filter(attempt => attempt.submittedAt).length} submitted attempts</p></div></div>{loading ? <div className="empty-inline">Loading results…</div> : attempts.length ? <div className="table-scroll"><table><thead><tr><th>Student</th><th>Email</th><th>Submitted</th><th>Score</th><th>Status</th></tr></thead><tbody>{attempts.map(attempt => {
+    {quiz && <div className="table-card"><div className="table-heading"><div><h3>{quiz.title}</h3><p>{attempts.filter(attempt => attempt.submittedAt).length} submitted attempts</p></div></div>{loading ? <div className="empty-inline">Loading results…</div> : attempts.length ? <div className="table-scroll"><table><thead><tr><th>Student</th><th>Email</th><th>Submitted</th><th>Time taken</th><th>Score</th><th>Status</th></tr></thead><tbody>{attempts.map(attempt => {
       const total = quiz.questions.reduce((sum, question) => sum + question.marks, 0)
       const score = attempt.obtainedMarks ?? 0
-      return <tr key={attempt._id}><td>{attempt.studentId?.name || 'Student'}</td><td>{attempt.studentId?.email || '—'}</td><td>{attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleString() : 'In progress'}</td><td>{attempt.submittedAt ? `${score} / ${total} (${total ? Math.round(score / total * 100) : 0}%)` : '—'}</td><td>{attempt.submittedAt ? score >= quiz.passingMarks ? 'Passed' : 'Below pass mark' : 'In progress'}</td></tr>
+      return <tr key={attempt._id}><td>{attempt.studentId?.name || 'Student'}</td><td>{attempt.studentId?.email || '—'}</td><td>{attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleString() : 'In progress'}</td><td>{formatAttemptDuration(attempt)}</td><td>{attempt.submittedAt ? `${score} / ${total} (${total ? Math.round(score / total * 100) : 0}%)` : '—'}</td><td>{attempt.submittedAt ? score >= quiz.passingMarks ? 'Passed' : 'Below pass mark' : 'In progress'}</td></tr>
     })}</tbody></table></div> : <EmptyState title="No attempts found" text="Student results will appear after a quiz attempt." />}</div>}
   </>
 }
@@ -1532,10 +1548,10 @@ function StudentResults({ attempts }: Parameters<typeof PageContent>[0]) {
     <PageHeading eyebrow="YOUR PROGRESS" title="My results" description="Every attempt is a chance to learn a little more." />
     <div className="result-summary"><div><span>Completed quizzes</span><strong>{completed.length}</strong></div><div><span>Average score</span><strong>{completed.length ? `${Math.round(completed.reduce((sum, item) => { const total = item.quizId?.questions.reduce((quizSum, question) => quizSum + question.marks, 0) || 0; return sum + (total ? (item.obtainedMarks || 0) / total * 100 : 0) }, 0) / completed.length)}%` : '—'}</strong></div><div><span>In progress</span><strong>{attempts.length - completed.length}</strong></div></div>
     <div className="table-card"><div className="table-heading"><div><h3>Attempt history</h3><p>Your submitted quizzes and scores.</p></div></div>
-      {attempts.length ? <div className="table-scroll"><table><thead><tr><th>Quiz</th><th>Subject</th><th>Date</th><th>Score</th><th>Status</th></tr></thead><tbody>{attempts.map(attempt => {
+      {attempts.length ? <div className="table-scroll"><table><thead><tr><th>Quiz</th><th>Subject</th><th>Date</th><th>Time taken</th><th>Score</th><th>Status</th></tr></thead><tbody>{attempts.map(attempt => {
         const quiz = attempt.quizId
         const total = quiz?.questions.reduce((sum, question) => sum + question.marks, 0) || 0
-        return <tr key={attempt._id}><td><strong>{quiz?.title || 'Quiz'}</strong></td><td>{quiz?.subjectId?.name || '—'}</td><td>{attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleDateString() : 'In progress'}</td><td>{attempt.submittedAt ? `${attempt.obtainedMarks} / ${total} (${total ? Math.round((attempt.obtainedMarks || 0) / total * 100) : 0}%)` : '—'}</td><td><span className={`result-badge ${attempt.submittedAt ? 'passed' : 'pending'}`}>{attempt.submittedAt ? 'Submitted' : 'In progress'}</span></td></tr>
+        return <tr key={attempt._id}><td><strong>{quiz?.title || 'Quiz'}</strong></td><td>{quiz?.subjectId?.name || '—'}</td><td>{attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleDateString() : 'In progress'}</td><td>{formatAttemptDuration(attempt)}</td><td>{attempt.submittedAt ? `${attempt.obtainedMarks} / ${total} (${total ? Math.round((attempt.obtainedMarks || 0) / total * 100) : 0}%)` : '—'}</td><td><span className={`result-badge ${attempt.submittedAt ? 'passed' : 'pending'}`}>{attempt.submittedAt ? 'Submitted' : 'In progress'}</span></td></tr>
       })}</tbody></table></div> : <EmptyState title="Your story starts with your first quiz" text="Completed quizzes and results will show up here." />}
     </div>
   </>
@@ -1737,7 +1753,7 @@ function SubjectsPage({ subjects, onRefresh, onNotice, onError }: Parameters<typ
   </>
 }
 
-function QuizRunner({ session, onExit, onSubmit }: { session: QuizSession; onExit: () => void; onSubmit: () => Promise<void> }) {
+function QuizRunner({ session, onExit, onSubmit }: { session: QuizSession; onExit: () => void; onSubmit: () => Promise<Attempt | undefined> }) {
   const { attempt, quiz } = session
   const [responses, setResponses] = useState<Record<string, number>>(() => Object.fromEntries(attempt.responses.map(response => [response.questionId, response.selectedOption])))
   const [current, setCurrent] = useState(0)
@@ -1820,6 +1836,50 @@ function QuizRunner({ session, onExit, onSubmit }: { session: QuizSession; onExi
   </main>
 }
 
+function QuizResultCelebration({ result, onClose }: { result: QuizSession; onClose: () => void }) {
+  const closeButton = useRef<HTMLButtonElement>(null)
+  const totalMarks = result.quiz.questions.reduce((sum, question) => sum + question.marks, 0)
+  const score = result.attempt.obtainedMarks ?? 0
+  const isPerfect = totalMarks > 0 && score >= totalMarks
+  const percentage = totalMarks ? Math.max(0, Math.min(isPerfect ? 100 : 99, Math.round(score / totalMarks * 100))) : 0
+  const tier = isPerfect ? 'perfect' : percentage >= 80 ? 'excellent' : percentage >= 60 ? 'progress' : 'encouragement'
+  const message = isPerfect
+    ? 'You earned every mark. Outstanding!'
+    : percentage >= 80
+      ? 'You’re building strong momentum.'
+      : percentage >= 60
+        ? 'Review a few answers and keep moving forward.'
+        : 'Every attempt helps you learn. Review your answers and keep practicing.'
+
+  useEffect(() => {
+    closeButton.current?.focus()
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [onClose])
+
+  return <div className={`result-celebration-backdrop tier-${tier}`}>
+    <section className="result-celebration" role="dialog" aria-modal="true" aria-labelledby="quiz-result-title">
+      {tier === 'perfect' && <div className="result-confetti" aria-hidden="true">{Array.from({ length: 16 }, (_, index) => <span key={index} />)}</div>}
+      <button ref={closeButton} className="result-celebration-close" onClick={onClose} aria-label="Close quiz result">×</button>
+      <span className="eyebrow">QUIZ COMPLETE</span>
+      <div className={`result-score-circle ${tier}`} style={{ background: `conic-gradient(var(--lux-gold) ${percentage}%, #e8dccb20 0)` }}>
+        <div><strong>{percentage}%</strong><span>score</span></div>
+      </div>
+      <h2 id="quiz-result-title">{isPerfect ? 'Perfect score!' : percentage >= 80 ? 'Excellent work!' : percentage >= 60 ? 'Good progress!' : 'Keep practicing!'}</h2>
+      <p className="result-celebration-message">{message}</p>
+      <p className="result-celebration-quiz">{result.quiz.title}</p>
+      <div className="result-celebration-stats">
+        <div><span>Score</span><strong>{score} / {totalMarks} marks</strong></div>
+        <div><span>Time taken</span><strong>{formatAttemptDuration(result.attempt)}</strong></div>
+      </div>
+      <button className="button button-primary result-celebration-action" onClick={onClose}>View my results <span>→</span></button>
+    </section>
+  </div>
+}
+
 function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: ReactNode }) {
   return <div className="page-heading"><div><span className="eyebrow">{eyebrow}</span><h1>{title}</h1><p>{description}</p></div>{action}</div>
 }
@@ -1829,11 +1889,12 @@ function EmptyState({ title, text, action, onAction }: { title: string; text: st
 }
 
 function downloadCsv(title: string, attempts: Attempt[]) {
-  const rows = [['Student', 'Email', 'Submitted at', 'Score']]
+  const rows = [['Student', 'Email', 'Submitted at', 'Time taken', 'Score']]
   attempts.forEach(attempt => rows.push([
     attempt.studentId?.name || '',
     attempt.studentId?.email || '',
     attempt.submittedAt ? new Date(attempt.submittedAt).toISOString() : 'In progress',
+    formatAttemptDuration(attempt),
     attempt.obtainedMarks === null ? '' : String(attempt.obtainedMarks),
   ]))
   const csv = rows.map(row => row.map(value => `"${value.replaceAll('"', '""')}"`).join(',')).join('\r\n')
@@ -1843,6 +1904,17 @@ function downloadCsv(title: string, attempts: Attempt[]) {
   link.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-results.csv`
   link.click()
   URL.revokeObjectURL(url)
+}
+
+function formatAttemptDuration(attempt: Pick<Attempt, 'startedAt' | 'submittedAt'>) {
+  if (!attempt.submittedAt) return 'In progress'
+  const startedAt = Date.parse(attempt.startedAt)
+  const submittedAt = Date.parse(attempt.submittedAt)
+  if (!Number.isFinite(startedAt) || !Number.isFinite(submittedAt)) return '—'
+  const elapsedSeconds = Math.max(0, Math.floor((submittedAt - startedAt) / 1000))
+  const minutes = Math.floor(elapsedSeconds / 60)
+  const seconds = String(elapsedSeconds % 60).padStart(2, '0')
+  return `${minutes} min ${seconds} sec`
 }
 
 function initials(name: string) {

@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#101326"/>
+  <rect width="512" height="512" rx="112" fill="#11100f"/>
   <rect x="18" y="18" width="476" height="476" rx="104" fill="url(#nova)" stroke="#ffffff" stroke-opacity=".16" stroke-width="8"/>
   <defs>
     <linearGradient id="nova" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#805cff"/>
-      <stop offset="1" stop-color="#273b79"/>
+      <stop stop-color="#c9a875"/>
+      <stop offset="1" stop-color="#513829"/>
     </linearGradient>
   </defs>
-  <text x="238" y="352" fill="#fff" font-family="Arial,sans-serif" font-size="330" font-weight="700" text-anchor="middle">Q</text>
-  <path d="M390 98v42m-21-21h42m-36-15 30 30m0-30-30 30" fill="none" stroke="#35d6e8" stroke-linecap="round" stroke-width="13"/>
+  <text x="238" y="352" fill="#11100f" font-family="Arial,sans-serif" font-size="330" font-weight="700" text-anchor="middle">Q</text>
+  <path d="M390 98v42m-21-21h42m-36-15 30 30m0-30-30 30" fill="none" stroke="#e8dccb" stroke-linecap="round" stroke-width="13"/>
 </svg>
