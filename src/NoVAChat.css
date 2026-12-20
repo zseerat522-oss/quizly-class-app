@@ -217,8 +217,8 @@ html[data-app-theme="light"] .nova-fullscreen {
 }
 
 .nova-chat-avatar, .nova-chat-message-avatar {
-  color: var(--nova-accent-contrast);
-  background: linear-gradient(135deg, var(--nova-accent), var(--nova-accent-strong));
+  color: var(--nova-accent);
+  background: var(--nova-accent-soft);
 }
 
 .nova-chat-welcome-icon { color: var(--nova-accent); background: var(--nova-accent-soft); }
