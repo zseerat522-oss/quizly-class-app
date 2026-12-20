@@ -52,6 +52,12 @@ Quizly can be installed from a supported mobile or desktop browser as a Progress
 - Submit manually or be submitted when the server-enforced timer expires.
 - View scores, percentages and attempt history.
 
+### NoVA study assistant
+
+- Signed-in students, teachers, and administrators can open NoVA from the floating chat button to ask study questions, request explanations, and get practice ideas.
+- NoVA uses Gemini through the server; chat messages are not saved in Quizly's database. It cannot access quiz answer keys or private student records and should not be used to get answers during a live assessment.
+- Configure the private server-side `GEMINI_API_KEY` described below to enable both NoVA and AI question generation.
+
 Answers are scored on the server. Correct answers are not returned to student quiz or history APIs. Randomization is per attempt; it is an assessment aid, not a guarantee against cheating.
 
 ## Run locally
@@ -98,7 +104,7 @@ Students can register directly from the sign-in page. To invite teachers, sign i
 
 The app can also be deployed to Vercel's free Hobby plan for a class or personal project. The Vite frontend is served as static output and `api/index.js` routes API requests to the Express application. Import the GitHub repository into Vercel; `vercel.json` supplies the build, output and routing configuration. Configure `MONGODB_URI`, `JWT_SECRET`, `ADMIN_NAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the Vercel project environment settings. Use a MongoDB Atlas database user created for this app, and allow database access from the deployed service's outbound IP ranges where possible.
 
-Teachers can generate up to 10 MCQ suggestions from a topic while building a quiz, then select which to add; they can also generate 1–50 question-bank drafts per request with Gemini. To enable either feature, add `GEMINI_API_KEY` as a server-side environment variable in Vercel (Project Settings → Environment Variables) or locally in `.env`, then redeploy/restart the server. The default model is `gemini-3.5-flash-lite`; optionally set `GEMINI_MODEL` to another supported model. Keep the key private; generated questions must be reviewed by the teacher before they are saved. The generation endpoint limits requests.
+Teachers can generate up to 10 MCQ suggestions from a topic while building a quiz, then select which to add; they can also generate 1–50 question-bank drafts per request with Gemini. NoVA also uses Gemini to answer study questions. To enable these features, add `GEMINI_API_KEY` as a server-side environment variable in Vercel (Project Settings → Environment Variables) or locally in `.env`, then redeploy/restart the server. The default model is `gemini-3.5-flash-lite`; optionally set `GEMINI_MODEL` to another supported model. Keep the key private; generated questions must be reviewed by the teacher before they are saved. Both AI endpoints limit requests.
 
 To deploy:
 

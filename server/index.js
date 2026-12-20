@@ -584,6 +584,79 @@ app.post('/api/question-bank', authenticate, allow('teacher'), async (req, res, 
   }
 })
 
+app.post('/api/ai/chat', authenticate, allow('admin', 'teacher', 'student'), rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 20,
+  message: { message: 'NoVA is receiving too many requests. Please try again later.' },
+}), async (req, res, next) => {
+  try {
+    const messages = req.body?.messages
+    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 12
+      || messages.some(message => !message || !['user', 'assistant'].includes(message.role)
+        || typeof message.content !== 'string' || !message.content.trim()
+        || message.content.length > 2000)
+      || messages[0]?.role !== 'user'
+      || messages.some((message, index) => index > 0 && message.role === messages[index - 1].role)
+      || messages[messages.length - 1]?.role !== 'user'
+      || messages.reduce((length, message) => length + (typeof message?.content === 'string' ? message.content.length : 0), 0) > 12_000) {
+      return res.status(400).json({ message: 'Send up to 12 chat messages, with each message no longer than 2,000 characters.' })
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY?.trim()
+    if (!apiKey) {
+      return res.status(503).json({ message: 'NoVA is not configured yet. Ask the administrator to add GEMINI_API_KEY in the hosting settings.' })
+    }
+    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite'
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      signal: AbortSignal.timeout(45_000),
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{
+            text: 'You are NoVA, Quizly’s friendly study assistant. Help users understand academic concepts with clear explanations, examples, and hints. Reply in the language the user uses when practical. You do not have access to Quizly quizzes, answer keys, assignments, or private student records. Never claim that you do. If asked for answers to a live quiz or assessment, decline to provide the answer and offer a concept explanation or a similar practice question instead. Keep replies focused and appropriate for a classroom.',
+          }],
+        },
+        contents: messages.map(message => ({
+          role: message.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: message.content.trim() }],
+        })),
+        generationConfig: { maxOutputTokens: 1200, temperature: 0.7 },
+      }),
+    })
+
+    if (!response.ok) {
+      if (response.status === 429) return res.status(429).json({ message: 'The AI service is busy or its quota is temporarily limited. Please try again later.' })
+      const providerError = await response.json().catch(() => null)
+      const providerMessage = providerError?.error?.message
+      const invalidApiKey = typeof providerMessage === 'string'
+        && /\bapi[\s_-]*key\b/i.test(providerMessage)
+        && /(invalid|not valid|unauthori[sz]ed|expired)/i.test(providerMessage)
+      if (response.status === 401 || response.status === 403 || invalidApiKey) {
+        console.error('Gemini API authentication failed. Check GEMINI_API_KEY in hosting settings.')
+        return res.status(503).json({ message: 'NoVA is not configured correctly. Please contact the administrator.' })
+      }
+      console.error(`NoVA Gemini request failed with status ${response.status}.`)
+      return res.status(502).json({ message: 'NoVA could not reply right now. Please try again.' })
+    }
+
+    const result = await response.json()
+    const text = result.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim()
+    if (typeof text !== 'string' || !text) {
+      return res.status(502).json({ message: 'NoVA did not return a reply. Please try asking another way.' })
+    }
+    res.json({ reply: text })
+  } catch (error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+      return res.status(504).json({ message: 'NoVA took too long to respond. Please try again.' })
+    }
+    next(error)
+  }
+})
+
 app.post('/api/ai/generate-questions', authenticate, allow('teacher'), rateLimit({
   windowMs: 60 * 60_000,
   limit: 10,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 import { api, authenticatedImageUrl, deleteProfilePhoto, downloadAuthenticatedFile, getError, uploadProfilePhoto } from './api'
 import type { AppTheme, Assignment, AssignmentSubmission, Attempt, BankQuestion, Question, Quiz, QuizBattle, Role, Subject, TeacherInvite, User, WeeklyLeaderboard } from './api'
+import NoVAChat from './NoVAChat'
 import './App.css'
 import './nova.css'
 import './luxury.css'
@@ -415,6 +416,7 @@ function Workspace({ user, onUserUpdated, onSignOut, isInstalled, onInstallApp }
         </div>
       </main>
     </div>
+    <NoVAChat />
     {profileOpen && user.role !== 'admin' && <ProfileEditor
       user={user}
       subjects={subjects}
