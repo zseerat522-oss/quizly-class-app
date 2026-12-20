@@ -11,7 +11,7 @@ import helmet from 'helmet'
 import { rateLimit } from 'express-rate-limit'
 import nodemailer from 'nodemailer'
 import { authenticate, allow } from './auth.js'
-import { Assignment, AssignmentSubmission, Attempt, QuestionBank, Quiz, QuizBattle, Subject, TeacherInvite, User } from './models.js'
+import { Assignment, AssignmentSubmission, Attempt, NoVAConversation, QuestionBank, Quiz, QuizBattle, Subject, TeacherInvite, User } from './models.js'
 
 const app = express()
 const port = Number(process.env.PORT || 4000)
@@ -584,22 +584,65 @@ app.post('/api/question-bank', authenticate, allow('teacher'), async (req, res, 
   }
 })
 
+app.get('/api/ai/conversations', authenticate, allow('admin', 'teacher', 'student'), async (req, res, next) => {
+  try {
+    const conversations = await NoVAConversation.find({ userId: req.user._id })
+      .select('title updatedAt')
+      .sort({ updatedAt: -1 })
+      .lean()
+    res.json({
+      conversations: conversations.map(conversation => ({
+        _id: conversation._id,
+        title: conversation.title,
+        updatedAt: conversation.updatedAt,
+      })),
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.get('/api/ai/conversations/:id', authenticate, allow('admin', 'teacher', 'student'), async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: 'Invalid NoVA conversation.' })
+    const conversation = await NoVAConversation.findOne({ _id: req.params.id, userId: req.user._id })
+      .select('title messages updatedAt')
+      .lean()
+    if (!conversation) return res.status(404).json({ message: 'NoVA conversation not found.' })
+    res.json({ conversation })
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.delete('/api/ai/conversations/:id', authenticate, allow('admin', 'teacher', 'student'), async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: 'Invalid NoVA conversation.' })
+    const result = await NoVAConversation.deleteOne({ _id: req.params.id, userId: req.user._id })
+    if (!result.deletedCount) return res.status(404).json({ message: 'NoVA conversation not found.' })
+    res.status(204).end()
+  } catch (error) {
+    next(error)
+  }
+})
+
 app.post('/api/ai/chat', authenticate, allow('admin', 'teacher', 'student'), rateLimit({
   windowMs: 15 * 60_000,
   limit: 20,
   message: { message: 'NoVA is receiving too many requests. Please try again later.' },
 }), async (req, res, next) => {
   try {
-    const messages = req.body?.messages
-    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 12
-      || messages.some(message => !message || !['user', 'assistant'].includes(message.role)
-        || typeof message.content !== 'string' || !message.content.trim()
-        || message.content.length > 2000)
-      || messages[0]?.role !== 'user'
-      || messages.some((message, index) => index > 0 && message.role === messages[index - 1].role)
-      || messages[messages.length - 1]?.role !== 'user'
-      || messages.reduce((length, message) => length + (typeof message?.content === 'string' ? message.content.length : 0), 0) > 12_000) {
-      return res.status(400).json({ message: 'Send up to 12 chat messages, with each message no longer than 2,000 characters.' })
+    const { conversationId, message } = req.body || {}
+    const hasConversationId = conversationId !== undefined && conversationId !== null
+    if (typeof message !== 'string' || !message.trim() || message.length > 2000
+      || (hasConversationId && (typeof conversationId !== 'string' || !mongoose.isValidObjectId(conversationId)))) {
+      return res.status(400).json({ message: 'Send a message up to 2,000 characters and a valid conversation ID if continuing a chat.' })
+    }
+
+    let conversation = null
+    if (hasConversationId) {
+      conversation = await NoVAConversation.findOne({ _id: conversationId, userId: req.user._id })
+      if (!conversation) return res.status(404).json({ message: 'NoVA conversation not found.' })
     }
 
     const apiKey = process.env.GEMINI_API_KEY?.trim()
@@ -607,6 +650,12 @@ app.post('/api/ai/chat', authenticate, allow('admin', 'teacher', 'student'), rat
       return res.status(503).json({ message: 'NoVA is not configured yet. Ask the administrator to add GEMINI_API_KEY in the hosting settings.' })
     }
     const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite'
+    const conversationHistory = conversation?.messages.map(item => ({
+      role: item.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: item.content }],
+    })) || []
+    const contents = [...conversationHistory, { role: 'user', parts: [{ text: message.trim() }] }].slice(-12)
+    if (contents[0]?.role === 'model') contents.shift()
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       headers: {
@@ -620,10 +669,7 @@ app.post('/api/ai/chat', authenticate, allow('admin', 'teacher', 'student'), rat
             text: 'You are NoVA, Quizly’s friendly study assistant. Help users understand academic concepts with clear explanations, examples, and hints. Reply in the language the user uses when practical. You do not have access to Quizly quizzes, answer keys, assignments, or private student records. Never claim that you do. If asked for answers to a live quiz or assessment, decline to provide the answer and offer a concept explanation or a similar practice question instead. Keep replies focused and appropriate for a classroom.',
           }],
         },
-        contents: messages.map(message => ({
-          role: message.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: message.content.trim() }],
-        })),
+        contents,
         generationConfig: { maxOutputTokens: 1200, temperature: 0.7 },
       }),
     })
@@ -648,7 +694,26 @@ app.post('/api/ai/chat', authenticate, allow('admin', 'teacher', 'student'), rat
     if (typeof text !== 'string' || !text) {
       return res.status(502).json({ message: 'NoVA did not return a reply. Please try asking another way.' })
     }
-    res.json({ reply: text })
+    if (!conversation) {
+      conversation = new NoVAConversation({
+        userId: req.user._id,
+        title: message.trim().replace(/\s+/g, ' ').slice(0, 100),
+        messages: [],
+      })
+    }
+    conversation.messages.push(
+      { role: 'user', content: message.trim() },
+      { role: 'assistant', content: text },
+    )
+    await conversation.save()
+    res.json({
+      reply: text,
+      conversation: {
+        _id: conversation._id,
+        title: conversation.title,
+        updatedAt: conversation.updatedAt,
+      },
+    })
   } catch (error) {
     if (error.name === 'TimeoutError' || error.name === 'AbortError') {
       return res.status(504).json({ message: 'NoVA took too long to respond. Please try again.' })

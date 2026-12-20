@@ -54,8 +54,8 @@ Quizly can be installed from a supported mobile or desktop browser as a Progress
 
 ### NoVA study assistant
 
-- Signed-in students, teachers, and administrators can open NoVA from the floating chat button to ask study questions, request explanations, and get practice ideas.
-- NoVA uses Gemini through the server; chat messages are not saved in Quizly's database. It cannot access quiz answer keys or private student records and should not be used to get answers during a live assessment.
+- Signed-in students, teachers, and administrators can open NoVA from the workspace navigation to ask study questions, request explanations, and get practice ideas.
+- NoVA opens as a full workspace with account-specific chat history. Conversations are stored in MongoDB until the user deletes them and are only accessible to their owner. Messages are sent to Gemini through the server; NoVA cannot access quiz answer keys or private student records and should not be used to get answers during a live assessment.
 - Configure the private server-side `GEMINI_API_KEY` described below to enable both NoVA and AI question generation.
 
 Answers are scored on the server. Correct answers are not returned to student quiz or history APIs. Randomization is per attempt; it is an assessment aid, not a guarantee against cheating.

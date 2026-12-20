@@ -7,7 +7,7 @@ import './App.css'
 import './nova.css'
 import './luxury.css'
 
-type View = 'overview' | 'quizzes' | 'results' | 'people' | 'subjects' | 'question-bank' | 'assignments' | 'battles' | 'leaderboard' | 'settings'
+type View = 'overview' | 'quizzes' | 'results' | 'people' | 'subjects' | 'question-bank' | 'assignments' | 'battles' | 'leaderboard' | 'nova' | 'settings'
 type QuizSession = { attempt: Attempt; quiz: Quiz }
 type GeneratedQuestion = Omit<BankQuestion, '_id' | 'subjectId' | 'marks'>
 type InstallPromptEvent = Event & {
@@ -331,7 +331,10 @@ function Workspace({ user, onUserUpdated, onSignOut, isInstalled, onInstallApp }
     : user.role === 'teacher'
       ? [{ id: 'overview', label: 'Overview', icon: '◫' }, { id: 'quizzes', label: 'My quizzes', icon: '☷' }, { id: 'assignments', label: 'Assignments', icon: '✎' }, { id: 'battles', label: 'Quiz battle', icon: '⚔' }, { id: 'question-bank', label: 'Question bank', icon: '▤' }, { id: 'results', label: 'Class results', icon: '▥' }]
       : [{ id: 'overview', label: 'Overview', icon: '◫' }, { id: 'quizzes', label: 'Explore quizzes', icon: '☷' }, { id: 'assignments', label: 'Assignments', icon: '✎' }, { id: 'battles', label: 'Quiz battle', icon: '⚔' }, { id: 'leaderboard', label: 'Weekly ranking', icon: '♛' }, { id: 'results', label: 'My results', icon: '▥' }]
-  const navItems = roleNavItems.concat({ id: 'settings', label: 'Settings', icon: '⚙' })
+  const navItems = roleNavItems.concat(
+    { id: 'nova', label: 'NoVA AI Tutor', icon: '✦' },
+    { id: 'settings', label: 'Settings', icon: '⚙' },
+  )
 
   async function startQuiz(quizId: string) {
     setError('')
@@ -389,7 +392,7 @@ function Workspace({ user, onUserUpdated, onSignOut, isInstalled, onInstallApp }
           <div className="account-row">{user.role === 'admin' ? <><ProfileAvatar name={user.name} photoUrl={null} /><span className="account-info"><strong>{user.name}</strong><span>{capitalize(user.role)}</span></span></> : <button className="account-profile" onClick={() => { setMobileNavOpen(false); setProfileOpen(true) }} title="Edit your profile"><ProfileAvatar name={user.name} photoUrl={profilePhotoUrl} /><span className="account-info"><strong>{user.name}</strong><span>{capitalize(user.role)}</span></span></button>}<button className="icon-button logout" title="Sign out" onClick={onSignOut}>↪</button></div>
         </div>
       </aside>
-      <main className="main-area">
+      <main className={`main-area${view === 'nova' ? ' nova-main-area' : ''}`}>
         <header className="topbar">
           <div className="topbar-leading"><button className="mobile-nav-toggle" aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={mobileNavOpen} aria-controls="workspace-navigation" onClick={() => setMobileNavOpen(value => !value)}>☰</button><div className="breadcrumb">Workspace <span>/</span> <strong>{navItems.find(item => item.id === view)?.label}</strong></div></div>
           <div className="topbar-actions">{!isInstalled && <button className="button button-ghost install-button" onClick={() => void requestInstall()}>↓ Install</button>}<span className="today">{new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date())}</span>{user.role === 'admin' ? <ProfileAvatar name={user.name} photoUrl={null} small /> : <button className="avatar-button" onClick={() => setProfileOpen(true)} title="Edit your profile"><ProfileAvatar name={user.name} photoUrl={profilePhotoUrl} small /></button>}</div>
@@ -416,7 +419,6 @@ function Workspace({ user, onUserUpdated, onSignOut, isInstalled, onInstallApp }
         </div>
       </main>
     </div>
-    <NoVAChat />
     {profileOpen && user.role !== 'admin' && <ProfileEditor
       user={user}
       subjects={subjects}
@@ -576,6 +578,7 @@ function PageContent(props: {
   onSelectView: (view: View) => void
 }) {
   const { view, user } = props
+  if (view === 'nova') return <NoVAChat />
   if (view === 'settings') return <SettingsPage user={user} onUserUpdated={props.onUserUpdated} onNotice={props.onNotice} onError={props.onError} />
   if (view === 'people') return <PeoplePage {...props} />
   if (view === 'subjects') return <SubjectsPage {...props} />

@@ -148,6 +148,19 @@ const battleWinnerSchema = new Schema({
   sideIndex: { type: Number, required: true, min: 0, max: 1 },
 }, { _id: false })
 
+const novaMessageSchema = new Schema({
+  role: { type: String, enum: ['user', 'assistant'], required: true },
+  content: { type: String, required: true, trim: true, maxlength: 10_000 },
+}, { _id: false })
+
+const novaConversationSchema = new Schema({
+  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  title: { type: String, required: true, trim: true, maxlength: 100 },
+  messages: { type: [novaMessageSchema], default: [] },
+}, { timestamps: true })
+
+novaConversationSchema.index({ userId: 1, updatedAt: -1 })
+
 const quizBattleSchema = new Schema({
   quizId: { type: Schema.Types.ObjectId, ref: 'Quiz', required: true },
   quizTitle: { type: String, required: true },
@@ -187,3 +200,4 @@ export const Attempt = model('Attempt', attemptSchema)
 export const Assignment = model('Assignment', assignmentSchema)
 export const AssignmentSubmission = model('AssignmentSubmission', assignmentSubmissionSchema)
 export const QuizBattle = model('QuizBattle', quizBattleSchema)
+export const NoVAConversation = model('NoVAConversation', novaConversationSchema)

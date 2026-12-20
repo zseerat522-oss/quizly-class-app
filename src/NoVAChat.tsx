@@ -4,6 +4,8 @@ import { api, getError } from './api'
 import './NoVAChat.css'
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string }
+type ConversationSummary = { _id: string; title: string; updatedAt: string }
+type Conversation = ConversationSummary & { messages: ChatMessage[] }
 
 const starterQuestions = [
   'Explain a difficult concept in simple words',
@@ -12,46 +14,100 @@ const starterQuestions = [
 ]
 
 export default function NoVAChat() {
-  const [isOpen, setIsOpen] = useState(false)
+  const [conversations, setConversations] = useState<ConversationSummary[]>([])
+  const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
+  const [loadingHistory, setLoadingHistory] = useState(true)
+  const [loadingConversation, setLoadingConversation] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [error, setError] = useState('')
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const endOfMessagesRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (isOpen) inputRef.current?.focus()
-  }, [isOpen])
+    let active = true
+    api<{ conversations: ConversationSummary[] }>('/ai/conversations')
+      .then(result => {
+        if (active) setConversations(result.conversations)
+      })
+      .catch(cause => {
+        if (active) setError(getError(cause))
+      })
+      .finally(() => {
+        if (active) setLoadingHistory(false)
+      })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     endOfMessagesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [messages, busy])
+  }, [messages, busy, loadingConversation])
 
-  useEffect(() => {
-    if (!isOpen) return
-    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') setIsOpen(false)
+  async function selectConversation(id: string) {
+    if (busy || loadingConversation || id === selectedConversationId) {
+      setHistoryOpen(false)
+      return
     }
-    window.addEventListener('keydown', closeOnEscape)
-    return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [isOpen])
+    setLoadingConversation(true)
+    setError('')
+    try {
+      const result = await api<{ conversation: Conversation }>(`/ai/conversations/${id}`)
+      setSelectedConversationId(result.conversation._id)
+      setMessages(result.conversation.messages)
+      setDraft('')
+      setHistoryOpen(false)
+    } catch (cause) {
+      setError(getError(cause))
+    } finally {
+      setLoadingConversation(false)
+    }
+  }
+
+  function startNewChat() {
+    if (busy || loadingConversation) return
+    setSelectedConversationId(null)
+    setMessages([])
+    setDraft('')
+    setError('')
+    setHistoryOpen(false)
+    inputRef.current?.focus()
+  }
+
+  async function deleteConversation(conversation: ConversationSummary) {
+    if (busy || !window.confirm(`Delete “${conversation.title}”? This can’t be undone.`)) return
+    setError('')
+    try {
+      await api<void>(`/ai/conversations/${conversation._id}`, { method: 'DELETE' })
+      setConversations(current => current.filter(item => item._id !== conversation._id))
+      if (selectedConversationId === conversation._id) {
+        setSelectedConversationId(null)
+        setMessages([])
+      }
+    } catch (cause) {
+      setError(getError(cause))
+    }
+  }
 
   async function sendMessage(content: string) {
     const text = content.trim()
-    if (!text || busy) return
+    if (!text || busy || loadingConversation) return
     const nextMessages = [...messages, { role: 'user' as const, content: text }]
     setMessages(nextMessages)
     setDraft('')
     setError('')
     setBusy(true)
     try {
-      const context = nextMessages.slice(-12)
-      if (context[0]?.role === 'assistant') context.shift()
-      const result = await api<{ reply: string }>('/ai/chat', {
+      const result = await api<{ reply: string; conversation: ConversationSummary }>('/ai/chat', {
         method: 'POST',
-        body: JSON.stringify({ messages: context }),
+        body: JSON.stringify({ conversationId: selectedConversationId, message: text }),
       })
+      setSelectedConversationId(result.conversation._id)
+      setConversations(current => [
+        result.conversation,
+        ...current.filter(item => item._id !== result.conversation._id),
+      ])
       setMessages(current => [...current, { role: 'assistant', content: result.reply }])
     } catch (cause) {
       setError(getError(cause))
@@ -76,25 +132,70 @@ export default function NoVAChat() {
   }
 
   return (
-    <div className="nova-chat">
-      {isOpen && (
-        <section className="nova-chat-panel" role="dialog" aria-label="NoVA study assistant">
-          <header className="nova-chat-header">
-            <div className="nova-chat-brand">
-              <span className="nova-chat-avatar" aria-hidden="true">N</span>
-              <span><strong>NoVA</strong><small>Your Quizly study assistant</small></span>
-            </div>
-            <div className="nova-chat-header-actions">
-              {messages.length > 0 && <button className="nova-chat-icon-button" type="button" aria-label="Clear conversation" title="Clear conversation" disabled={busy} onClick={() => { setMessages([]); setError('') }}>↺</button>}
-              <button className="nova-chat-icon-button" type="button" aria-label="Close NoVA" onClick={() => setIsOpen(false)}>×</button>
-            </div>
-          </header>
+    <div className="nova-fullscreen">
+      {historyOpen && <button className="nova-history-backdrop" type="button" aria-label="Close chat history" onClick={() => setHistoryOpen(false)} />}
+      <aside className={`nova-history${historyOpen ? ' mobile-open' : ''}`} aria-label="NoVA chat history">
+        <div className="nova-history-top">
+          <div className="nova-history-brand">
+            <span className="nova-chat-avatar" aria-hidden="true">N</span>
+            <span><strong>NoVA</strong><small>Study assistant</small></span>
+          </div>
+          <button className="nova-new-chat" type="button" onClick={startNewChat} disabled={busy || loadingConversation}>＋ <span>New chat</span></button>
+        </div>
+        <div className="nova-history-label">HISTORY</div>
+        <div className="nova-history-list">
+          {loadingHistory
+            ? <div className="nova-history-empty"><span className="spinner" /> Loading history…</div>
+            : conversations.length === 0
+              ? <div className="nova-history-empty">Your saved chats will appear here.</div>
+              : conversations.map(conversation => (
+                <div className={`nova-history-row${selectedConversationId === conversation._id ? ' active' : ''}`} key={conversation._id}>
+                  <button
+                    className="nova-history-select"
+                    type="button"
+                    aria-current={selectedConversationId === conversation._id ? 'page' : undefined}
+                    onClick={() => void selectConversation(conversation._id)}
+                    disabled={busy || loadingConversation}
+                    title={conversation.title}
+                  >
+                    <span>{conversation.title}</span>
+                    <small>{new Date(conversation.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small>
+                  </button>
+                  <button
+                    className="nova-history-delete"
+                    type="button"
+                    aria-label={`Delete ${conversation.title}`}
+                    title="Delete chat"
+                    onClick={() => void deleteConversation(conversation)}
+                    disabled={busy}
+                  >×</button>
+                </div>
+              ))}
+        </div>
+        <p className="nova-history-note">Chats are saved to your account until you delete them.</p>
+      </aside>
 
-          <div className="nova-chat-messages" role="log" aria-live="polite" aria-relevant="additions text">
-            {messages.length === 0 ? (
+      <section className="nova-room" aria-label="NoVA study assistant">
+        <header className="nova-room-header">
+          <div className="nova-room-heading">
+            <button
+              className="nova-history-toggle"
+              type="button"
+              aria-label={historyOpen ? 'Close chat history' : 'Open chat history'}
+              aria-expanded={historyOpen}
+              onClick={() => setHistoryOpen(open => !open)}
+            >☷</button>
+            <div><strong>{selectedConversationId ? conversations.find(item => item._id === selectedConversationId)?.title || 'NoVA chat' : 'NoVA'}</strong><small>Quizly study assistant</small></div>
+          </div>
+          <button className="nova-mobile-new-chat" type="button" onClick={startNewChat} disabled={busy || loadingConversation}>＋ New chat</button>
+        </header>
+
+        <div className="nova-room-messages" role="log" aria-live="polite" aria-relevant="additions text">
+          {loadingConversation ? <div className="nova-room-loading"><span className="spinner" /> Loading conversation…</div>
+            : messages.length === 0 ? (
               <div className="nova-chat-welcome">
                 <span className="nova-chat-welcome-icon" aria-hidden="true">✦</span>
-                <h2>Hi, I’m NoVA.</h2>
+                <h1>Hi, I’m NoVA.</h1>
                 <p>Ask me to explain a topic, share a study tip, or make a practice question.</p>
                 <div className="nova-chat-starters">
                   {starterQuestions.map(question => (
@@ -108,40 +209,30 @@ export default function NoVAChat() {
                 <p>{message.content}</p>
               </div>
             ))}
-            {busy && <div className="nova-chat-typing" role="status"><span className="nova-chat-message-avatar" aria-hidden="true">N</span><span>NoVA is thinking…</span></div>}
-            <div ref={endOfMessagesRef} />
-          </div>
+          {busy && <div className="nova-chat-typing" role="status"><span className="nova-chat-message-avatar" aria-hidden="true">N</span><span>NoVA is thinking…</span></div>}
+          <div ref={endOfMessagesRef} />
+        </div>
 
-          <div className="nova-chat-compose">
-            {error && <p className="nova-chat-error" role="alert">{error}</p>}
-            <form onSubmit={submitMessage}>
-              <label className="sr-only" htmlFor="nova-chat-input">Message NoVA</label>
-              <textarea
-                id="nova-chat-input"
-                ref={inputRef}
-                value={draft}
-                onChange={event => setDraft(event.target.value)}
-                onKeyDown={handleInputKeyDown}
-                placeholder="Ask NoVA anything…"
-                maxLength={2000}
-                rows={2}
-                disabled={busy}
-              />
-              <button type="submit" aria-label="Send message" disabled={busy || !draft.trim()}>↑</button>
-            </form>
-            <small>Enter to send · Shift + Enter for a new line. Messages go to Gemini and aren’t saved by Quizly. AI can make mistakes.</small>
-          </div>
-        </section>
-      )}
-      <button
-        className={`nova-chat-launcher${isOpen ? ' open' : ''}`}
-        type="button"
-        aria-label={isOpen ? 'Close NoVA study assistant' : 'Open NoVA study assistant'}
-        aria-expanded={isOpen}
-        onClick={() => setIsOpen(open => !open)}
-      >
-        <span aria-hidden="true">{isOpen ? '×' : '✦'}</span>{!isOpen && <span>NoVA</span>}
-      </button>
+        <div className="nova-room-compose">
+          {error && <p className="nova-chat-error" role="alert">{error}</p>}
+          <form onSubmit={submitMessage}>
+            <label className="sr-only" htmlFor="nova-chat-input">Message NoVA</label>
+            <textarea
+              id="nova-chat-input"
+              ref={inputRef}
+              value={draft}
+              onChange={event => setDraft(event.target.value)}
+              onKeyDown={handleInputKeyDown}
+              placeholder="Ask NoVA anything…"
+              maxLength={2000}
+              rows={2}
+              disabled={busy || loadingConversation}
+            />
+            <button type="submit" aria-label="Send message" disabled={busy || loadingConversation || !draft.trim()}>↑</button>
+          </form>
+          <small>Enter to send · Shift + Enter for a new line. Messages go to Gemini and are saved until you delete the chat. AI can make mistakes.</small>
+        </div>
+      </section>
     </div>
   )
 }
