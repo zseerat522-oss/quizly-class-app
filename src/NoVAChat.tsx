@@ -22,6 +22,7 @@ export default function NoVAChat() {
   const [loadingHistory, setLoadingHistory] = useState(true)
   const [loadingConversation, setLoadingConversation] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('nova-chat-dark-mode') === 'true')
   const [error, setError] = useState('')
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const endOfMessagesRef = useRef<HTMLDivElement>(null)
@@ -44,6 +45,10 @@ export default function NoVAChat() {
   useEffect(() => {
     endOfMessagesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages, busy, loadingConversation])
+
+  useEffect(() => {
+    localStorage.setItem('nova-chat-dark-mode', String(darkMode))
+  }, [darkMode])
 
   async function selectConversation(id: string) {
     if (busy || loadingConversation || id === selectedConversationId) {
@@ -132,7 +137,7 @@ export default function NoVAChat() {
   }
 
   return (
-    <div className="nova-fullscreen">
+    <div className={`nova-fullscreen${darkMode ? ' dark' : ''}`}>
       {historyOpen && <button className="nova-history-backdrop" type="button" aria-label="Close chat history" onClick={() => setHistoryOpen(false)} />}
       <aside className={`nova-history${historyOpen ? ' mobile-open' : ''}`} aria-label="NoVA chat history">
         <div className="nova-history-top">
@@ -187,7 +192,17 @@ export default function NoVAChat() {
             >☷</button>
             <div><strong>{selectedConversationId ? conversations.find(item => item._id === selectedConversationId)?.title || 'NoVA chat' : 'NoVA'}</strong><small>Quizly study assistant</small></div>
           </div>
-          <button className="nova-mobile-new-chat" type="button" onClick={startNewChat} disabled={busy || loadingConversation}>＋ New chat</button>
+          <div className="nova-room-actions">
+            <button
+              className="nova-mode-toggle"
+              type="button"
+              aria-label={darkMode ? 'Switch NoVA to light mode' : 'Switch NoVA to dark mode'}
+              aria-pressed={darkMode}
+              title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+              onClick={() => setDarkMode(value => !value)}
+            ><span aria-hidden="true">{darkMode ? '☀' : '◐'}</span><span className="nova-mode-label">{darkMode ? 'Light' : 'Dark'}</span></button>
+            <button className="nova-mobile-new-chat" type="button" onClick={startNewChat} disabled={busy || loadingConversation}>＋ New chat</button>
+          </div>
         </header>
 
         <div className="nova-room-messages" role="log" aria-live="polite" aria-relevant="additions text">
